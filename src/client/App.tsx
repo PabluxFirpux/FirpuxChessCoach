@@ -580,9 +580,9 @@ export function App() {
                 </>
               )}
 
-              <div className="detail-block">
-                <h3>Status</h3>
-                {sessionState.mode === "practice" ? (
+              {sessionState.mode === "practice" && (
+                <div className="detail-block">
+                  <h3>Status</h3>
                   <p>
                     {sessionState.isLineComplete
                       ? "Line complete"
@@ -590,17 +590,8 @@ export function App() {
                         ? "Opponent thinking…"
                         : `Your turn (${sessionState.playerColor})`}
                   </p>
-                ) : (
-                  <>
-                    <p>
-                      Turn: <strong>{sessionState.turn}</strong>
-                    </p>
-                    <p>
-                      Tree position: <strong>{sessionState.currentNode.id}</strong>
-                    </p>
-                  </>
-                )}
-              </div>
+                </div>
+              )}
 
               {(sessionState.mode === "study" || sessionState.visibleComments.length > 0) && (
                 <div className="detail-block">
