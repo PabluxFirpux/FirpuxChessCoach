@@ -1,0 +1,45 @@
+{
+  "name": "firpuxchesscoach",
+  "version": "1.0.0",
+  "description": "Chess coach to practice different opening lines",
+  "keywords": [
+    "chess"
+  ],
+  "homepage": "https://github.com/PabluxFirpux/FirpuxChessCoach#readme",
+  "bugs": {
+    "url": "https://github.com/PabluxFirpux/FirpuxChessCoach/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PabluxFirpux/FirpuxChessCoach.git"
+  },
+  "license": "MIT",
+  "author": "PabluxFirpux",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/server/cli.ts --dev",
+    "start": "tsx src/server/cli.ts",
+    "build": "vite build && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "chessground": "^9.2.1",
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
