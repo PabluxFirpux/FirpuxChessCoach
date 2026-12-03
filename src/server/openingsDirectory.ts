@@ -29,6 +29,13 @@ export function validateOpeningsDirectory(openingsDir: string): string {
   return resolved;
 }
 
+function listDirectPgnFiles(folderPath: string): string[] {
+  return readdirSync(folderPath, { withFileTypes: true })
+    .filter((file) => file.isFile() && file.name.toLowerCase().endsWith(".pgn"))
+    .map((file) => file.name)
+    .sort((a, b) => a.localeCompare(b));
+}
+
 export function listOpenings(openingsDir: string): OpeningSummary[] {
   const entries = readdirSync(openingsDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
@@ -37,9 +44,7 @@ export function listOpenings(openingsDir: string): OpeningSummary[] {
   const openings: OpeningSummary[] = [];
   for (const entry of entries) {
     const folderPath = path.join(openingsDir, entry.name);
-    const pgnFiles = readdirSync(folderPath, { withFileTypes: true }).filter(
-      (file) => file.isFile() && file.name.toLowerCase().endsWith(".pgn"),
-    );
+    const pgnFiles = listDirectPgnFiles(folderPath);
     if (pgnFiles.length > 0) {
       openings.push({
         id: entry.name,
@@ -63,7 +68,8 @@ function resolveOpeningFolder(openingsDir: string, openingId: string): string {
 
   const resolvedBase = path.resolve(openingsDir);
   const resolvedTarget = path.resolve(resolvedBase, openingId);
-  if (!resolvedTarget.startsWith(resolvedBase + path.sep)) {
+  const relative = path.relative(resolvedBase, resolvedTarget);
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new InvalidOpeningIdError(`Opening identifier escapes Openings Directory: ${openingId}`);
   }
 
@@ -76,9 +82,7 @@ function resolveOpeningFolder(openingsDir: string, openingId: string): string {
 
 export function loadOpeningTree(openingsDir: string, openingId: string): OpeningTree {
   const folderPath = resolveOpeningFolder(openingsDir, openingId);
-  const pgnFiles = readdirSync(folderPath, { withFileTypes: true })
-    .filter((file) => file.isFile() && file.name.toLowerCase().endsWith(".pgn"))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const pgnFiles = listDirectPgnFiles(folderPath);
 
   const initialChess = new Chess();
   const root: OpeningTreeNode = {
@@ -90,8 +94,8 @@ export function loadOpeningTree(openingsDir: string, openingId: string): Opening
     children: [],
   };
 
-  for (const file of pgnFiles) {
-    const pgnContent = readFileSync(path.join(folderPath, file.name), "utf8");
+  for (const fileName of pgnFiles) {
+    const pgnContent = readFileSync(path.join(folderPath, fileName), "utf8");
     const game = new Chess();
     game.loadPgn(pgnContent);
     const moves = game.history({ verbose: true });

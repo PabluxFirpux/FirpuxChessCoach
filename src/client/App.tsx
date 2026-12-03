@@ -64,6 +64,8 @@ export function App() {
     async function fetchOpeningTree(openingId: string) {
       try {
         setError(null);
+        controllerRef.current = null;
+        setSessionState(null);
         const res = await fetch(`/api/openings/tree?id=${encodeURIComponent(openingId)}`);
         if (!res.ok) {
           throw new Error(`Failed to load Opening Tree (${res.status})`);
@@ -73,6 +75,8 @@ export function App() {
         initializeSession(tree);
       } catch (err) {
         if (!cancelled) {
+          controllerRef.current = null;
+          setSessionState(null);
           setError(err instanceof Error ? err.message : "Failed to load Opening Tree");
         }
       }

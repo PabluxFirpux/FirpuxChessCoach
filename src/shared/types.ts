@@ -1,4 +1,5 @@
 export type PieceColor = "white" | "black";
+export type PromotionPiece = "q" | "r" | "b" | "n";
 
 export interface OpeningSummary {
   id: string;

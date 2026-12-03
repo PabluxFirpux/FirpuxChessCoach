@@ -1,5 +1,5 @@
 import { Chess } from "chess.js";
-import type { OpeningTree, OpeningTreeNode, PieceColor } from "../shared/types.js";
+import type { OpeningTree, OpeningTreeNode, PieceColor, PromotionPiece } from "../shared/types.js";
 
 export interface SessionState {
   openingId: string;
@@ -19,7 +19,7 @@ export interface MoveResult {
 
 export interface SessionController {
   getState(): SessionState;
-  playMove(from: string, to: string, promotion?: "q" | "r" | "b" | "n"): MoveResult;
+  playMove(from: string, to: string, promotion?: PromotionPiece): MoveResult;
   reset(): void;
 }
 
@@ -58,7 +58,7 @@ export function createSessionController(tree: OpeningTree): SessionController {
       };
     },
 
-    playMove(from: string, to: string, promotion?: "q" | "r" | "b" | "n"): MoveResult {
+    playMove(from: string, to: string, promotion?: PromotionPiece): MoveResult {
       try {
         const applied = chess.move({ from, to, promotion: promotion ?? "q" });
         const uci = `${applied.from}${applied.to}${applied.promotion ?? ""}`;

@@ -5,7 +5,23 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../../src/server/app.js";
-import type { OpeningsListResponse, OpeningTreeResponse } from "../../src/shared/types.js";
+import type {
+  OpeningsListResponse,
+  OpeningTreeNode,
+  OpeningTreeResponse,
+} from "../../src/shared/types.js";
+
+function followPath(root: OpeningTreeNode, sans: string[]): OpeningTreeNode {
+  let current = root;
+  for (const san of sans) {
+    const next = current.children.find((child) => child.san === san);
+    if (!next) {
+      throw new Error(`Expected child move ${san} under node ${current.id}`);
+    }
+    current = next;
+  }
+  return current;
+}
 
 describe("Backend HTTP API seam (createApp)", () => {
   const tempDirs: string[] = [];
@@ -97,12 +113,12 @@ describe("Backend HTTP API seam (createApp)", () => {
     expect(tree.root.san).toBeNull();
     expect(tree.root.fen).toBe("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 
-    const e4 = tree.root.children[0]!;
+    const e4 = followPath(tree.root, ["e4"]);
     expect(e4.san).toBe("e4");
     expect(e4.uci).toBe("e2e4");
     expect(e4.ply).toBe(1);
 
-    const bc4 = e4.children[0]!.children[0]!.children[0]!.children[0]!;
+    const bc4 = followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4"]);
     expect(bc4.san).toBe("Bc4");
     expect(bc4.ply).toBe(5);
     expect(bc4.children.map((c) => c.san)).toEqual(["Bc5", "Nf6"]);
