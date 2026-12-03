@@ -9,6 +9,7 @@ import type {
   PromotionPiece,
 } from "../shared/types.js";
 import { Chessboard } from "./components/Chessboard.js";
+import { MoveTreePanel } from "./components/MoveTreePanel.js";
 import { PromotionPicker } from "./components/PromotionPicker.js";
 import {
   createSessionController,
@@ -92,6 +93,7 @@ export function App() {
   const [openingsDir, setOpeningsDir] = useState<string>("");
   const [openings, setOpenings] = useState<OpeningSummary[]>([]);
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(null);
+  const [openingTree, setOpeningTree] = useState<OpeningTree | null>(null);
   const [sessionState, setSessionState] = useState<SessionState | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [cancelRevision, setCancelRevision] = useState<number>(0);
@@ -102,6 +104,7 @@ export function App() {
   const [treeLoading, setTreeLoading] = useState<boolean>(false);
   const [reloadToken, setReloadToken] = useState<number>(0);
   const controllerRef = useRef<SessionController | null>(null);
+  const preferredModeRef = useRef<SessionMode>("practice");
   const selectedOpeningIdRef = useRef<string | null>(null);
   selectedOpeningIdRef.current = selectedOpeningId;
   const openingsRequestSeqRef = useRef<number>(0);
@@ -152,6 +155,7 @@ export function App() {
   useEffect(() => {
     if (!selectedOpeningId) {
       controllerRef.current = null;
+      setOpeningTree(null);
       setSessionState(null);
       setPendingPromotion(null);
       setWarnings([]);
@@ -167,6 +171,7 @@ export function App() {
         setWarnings([]);
         setPendingPromotion(null);
         controllerRef.current = null;
+        setOpeningTree(null);
         setSessionState(null);
         const res = await fetch(`/api/openings/tree?id=${encodeURIComponent(openingId)}`);
         if (!res.ok) {
@@ -175,10 +180,12 @@ export function App() {
         const data = (await res.json()) as OpeningTreeResponse;
         if (cancelled) return;
         setWarnings(data.warnings);
+        setOpeningTree(data.tree);
         initializeSession(data.tree);
       } catch (err) {
         if (!cancelled) {
           controllerRef.current = null;
+          setOpeningTree(null);
           setSessionState(null);
           setWarnings([]);
           setError(err instanceof Error ? err.message : "Failed to load Opening Tree");
@@ -213,9 +220,52 @@ export function App() {
     };
   }, [sessionState?.awaitingOpponentMove, sessionState?.boardRevision]);
 
+  // Left/Right keyboard arrow navigation in Study Mode.
+  useEffect(() => {
+    if (sessionState?.mode !== "study" || pendingPromotion) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const controller = controllerRef.current;
+      if (!controller) return;
+
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        if (controller.stepBack()) {
+          setSessionState(controller.getState());
+        }
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        if (controller.stepForward()) {
+          setSessionState(controller.getState());
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [sessionState?.mode, pendingPromotion]);
+
   function initializeSession(tree: OpeningTree) {
     const controller = createSessionController(tree, {
-      mode: "practice",
+      mode: preferredModeRef.current,
       playerColor: "white",
     });
     controllerRef.current = controller;
@@ -264,6 +314,7 @@ export function App() {
   }
 
   function handleModeChange(mode: SessionMode) {
+    preferredModeRef.current = mode;
     runControllerAction((controller) => controller.setMode(mode));
   }
 
@@ -277,6 +328,18 @@ export function App() {
 
   function handleStepBack() {
     runControllerAction((controller) => controller.stepBack());
+  }
+
+  function handleStepForward() {
+    runControllerAction((controller) => controller.stepForward());
+  }
+
+  function handleJumpToNode(nodeId: string) {
+    runControllerAction((controller) => controller.jumpToNode(nodeId));
+  }
+
+  function handleFlipBoard() {
+    runControllerAction((controller) => controller.flipBoard(), false);
   }
 
   function handleReset() {
@@ -417,8 +480,9 @@ export function App() {
               )}
 
               <p className="board-hint">
-                Drag pieces to play legal moves. Right-click drag or right-click a square to draw
-                arrows and circles.
+                {sessionState.mode === "study"
+                  ? "Use Left/Right arrow keys, click moves in the Opening Tree, or drag candidate moves on the board. Right-click to draw arrows and circles."
+                  : "Drag pieces to play legal moves. Right-click drag or right-click a square to draw arrows and circles."}
               </p>
             </>
           ) : (
@@ -541,20 +605,69 @@ export function App() {
               </div>
 
               {sessionState.mode === "study" && (
-                <div className="detail-block">
-                  <h3>Book continuations</h3>
-                  {sessionState.currentNode.children.length > 0 ? (
-                    <div className="continuation-chips">
-                      {sessionState.currentNode.children.map((child) => (
-                        <span key={child.id} className="chip">
-                          {child.san}
-                        </span>
-                      ))}
+                <>
+                  <div className="detail-block">
+                    <h3>Controls</h3>
+                    <div className="study-controls">
+                      <button
+                        type="button"
+                        className="action-button"
+                        onClick={handleStepBack}
+                        disabled={!sessionState.canStepBack}
+                        title="Step back (Left arrow)"
+                      >
+                        ← Back
+                      </button>
+                      <button
+                        type="button"
+                        className="action-button"
+                        onClick={handleStepForward}
+                        disabled={!sessionState.canStepForward}
+                        title="Step forward along main continuation (Right arrow)"
+                      >
+                        Forward →
+                      </button>
+                      <button
+                        type="button"
+                        className="action-button"
+                        onClick={handleFlipBoard}
+                      >
+                        Flip board
+                      </button>
                     </div>
-                  ) : (
-                    <p className="muted">No book moves from this position.</p>
+                  </div>
+
+                  <div className="detail-block">
+                    <h3>Candidate continuations</h3>
+                    {sessionState.candidateContinuations.length > 0 ? (
+                      <div className="continuation-chips">
+                        {sessionState.candidateContinuations.map((child) => (
+                          <button
+                            key={child.id}
+                            type="button"
+                            className="chip continuation-button"
+                            onClick={() => handleJumpToNode(child.id)}
+                          >
+                            {child.san}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="muted">No book moves from this position.</p>
+                    )}
+                  </div>
+
+                  {openingTree && (
+                    <div className="detail-block">
+                      <h3>Opening Tree</h3>
+                      <MoveTreePanel
+                        root={openingTree.root}
+                        currentNodeId={sessionState.currentNode.id}
+                        onSelectNode={handleJumpToNode}
+                      />
+                    </div>
                   )}
-                </div>
+                </>
               )}
 
               <div className="detail-block">

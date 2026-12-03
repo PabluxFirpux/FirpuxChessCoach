@@ -386,3 +386,177 @@ describe("Session State Controller seam — Practice Mode", () => {
     expect(practiceAgain.moveHistory).toEqual([]);
   });
 });
+
+describe("Session State Controller seam — Study Mode", () => {
+  it("lists candidate continuations at the current node in Study Mode and hides them in Practice Mode", () => {
+    const practiceController = createSessionController(BRANCHING_TREE, { mode: "practice" });
+    expect(practiceController.getState().candidateContinuations).toEqual([]);
+
+    const studyController = createSessionController(BRANCHING_TREE, { mode: "study" });
+    const rootState = studyController.getState();
+    expect(rootState.mode).toBe("study");
+    expect(rootState.currentNode.id).toBe("root");
+    expect(rootState.candidateContinuations.map((n) => n.id)).toEqual(["e4", "d4"]);
+    expect(rootState.canStepBack).toBe(false);
+    expect(rootState.canStepForward).toBe(true);
+
+    // Playing a candidate continuation directly on the board advances the node and updates candidates
+    const played = studyController.playMove("e2", "e4");
+    expect(played).toEqual({ accepted: true, san: "e4" });
+    const afterE4 = studyController.getState();
+    expect(afterE4.currentNode.id).toBe("e4");
+    expect(afterE4.candidateContinuations.map((n) => n.id)).toEqual(["e4/e5", "e4/c5"]);
+    expect(afterE4.canStepBack).toBe(true);
+    expect(afterE4.canStepForward).toBe(true);
+
+    // Reaching a leaf clears candidate continuations and disables stepping forward
+    studyController.playMove("c7", "c5");
+    const leafState = studyController.getState();
+    expect(leafState.currentNode.id).toBe("e4/c5");
+    expect(leafState.candidateContinuations).toEqual([]);
+    expect(leafState.canStepForward).toBe(false);
+  });
+
+  it("steps forward along the main continuation and backward to the parent node in Study Mode", () => {
+    const controller = createSessionController(BRANCHING_TREE, { mode: "study" });
+
+    expect(controller.stepBack()).toBe(false);
+
+    // Step forward follows children[0]: root -> e4 -> e4/e5 -> e4/e5/Nf3
+    expect(controller.stepForward()).toBe(true);
+    expect(controller.getState().currentNode.id).toBe("e4");
+    expect(controller.getState().moveHistory).toEqual(["e4"]);
+    expect(controller.getState().lastMove).toEqual(["e2", "e4"]);
+
+    expect(controller.stepForward()).toBe(true);
+    expect(controller.getState().currentNode.id).toBe("e4/e5");
+    expect(controller.getState().moveHistory).toEqual(["e4", "e5"]);
+    expect(controller.getState().lastMove).toEqual(["e7", "e5"]);
+
+    expect(controller.stepForward()).toBe(true);
+    expect(controller.getState().currentNode.id).toBe("e4/e5/Nf3");
+    expect(controller.getState().moveHistory).toEqual(["e4", "e5", "Nf3"]);
+    expect(controller.getState().lastMove).toEqual(["g1", "f3"]);
+    expect(controller.getState().canStepForward).toBe(false);
+
+    // Stepping forward at a leaf returns false without changing state
+    expect(controller.stepForward()).toBe(false);
+    expect(controller.getState().currentNode.id).toBe("e4/e5/Nf3");
+
+    // Step back returns 1 ply at a time to the parent node
+    expect(controller.stepBack()).toBe(true);
+    expect(controller.getState().currentNode.id).toBe("e4/e5");
+    expect(controller.getState().moveHistory).toEqual(["e4", "e5"]);
+    expect(controller.getState().lastMove).toEqual(["e7", "e5"]);
+    expect(controller.getState().canStepForward).toBe(true);
+
+    expect(controller.stepBack()).toBe(true);
+    expect(controller.getState().currentNode.id).toBe("e4");
+
+    expect(controller.stepBack()).toBe(true);
+    expect(controller.getState().currentNode.id).toBe("root");
+    expect(controller.getState().lastMove).toBeNull();
+    expect(controller.getState().canStepBack).toBe(false);
+
+    // Stepping forward is disallowed in Practice Mode
+    controller.setMode("practice");
+    expect(controller.getState().canStepForward).toBe(false);
+    expect(controller.stepForward()).toBe(false);
+    expect(controller.getState().currentNode.id).toBe("root");
+  });
+
+  it("jumps directly to any node in the Opening Tree in Study Mode and keeps stepBack in sync", () => {
+    const controller = createSessionController(BRANCHING_TREE, { mode: "study" });
+
+    // Jump straight from root to a deep variation node
+    expect(controller.jumpToNode("e4/e5/Bc4")).toBe(true);
+    const bc4State = controller.getState();
+    expect(bc4State.currentNode.id).toBe("e4/e5/Bc4");
+    expect(bc4State.fen).toBe("rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2");
+    expect(bc4State.turn).toBe("black");
+    expect(bc4State.moveHistory).toEqual(["e4", "e5", "Bc4"]);
+    expect(bc4State.lastMove).toEqual(["f1", "c4"]);
+    expect(bc4State.canStepBack).toBe(true);
+    expect(bc4State.canStepForward).toBe(false);
+
+    // Stepping back after a jump returns to the parent node cleanly
+    expect(controller.stepBack()).toBe(true);
+    expect(controller.getState().currentNode.id).toBe("e4/e5");
+    expect(controller.getState().moveHistory).toEqual(["e4", "e5"]);
+    expect(controller.getState().lastMove).toEqual(["e7", "e5"]);
+
+    // Jump across branches to a different subtree (d4)
+    expect(controller.jumpToNode("d4")).toBe(true);
+    const d4State = controller.getState();
+    expect(d4State.currentNode.id).toBe("d4");
+    expect(d4State.moveHistory).toEqual(["d4"]);
+    expect(d4State.lastMove).toEqual(["d2", "d4"]);
+    expect(d4State.turn).toBe("black");
+
+    // Jump back to root
+    expect(controller.jumpToNode("root")).toBe(true);
+    const rootState = controller.getState();
+    expect(rootState.currentNode.id).toBe("root");
+    expect(rootState.moveHistory).toEqual([]);
+    expect(rootState.lastMove).toBeNull();
+    expect(rootState.turn).toBe("white");
+
+    // Unknown node IDs return false without changing state
+    expect(controller.jumpToNode("nonexistent/node")).toBe(false);
+    expect(controller.getState().currentNode.id).toBe("root");
+
+    // Jumping is disallowed in Practice Mode
+    controller.setMode("practice");
+    expect(controller.jumpToNode("e4/e5")).toBe(false);
+    expect(controller.getState().currentNode.id).toBe("root");
+  });
+
+  it("flips board orientation between White and Black without resetting the current node", () => {
+    const controller = createSessionController(BRANCHING_TREE, { mode: "study" });
+    controller.jumpToNode("e4/e5");
+    const beforeFlip = controller.getState();
+    expect(beforeFlip.orientation).toBe("white");
+    expect(beforeFlip.currentNode.id).toBe("e4/e5");
+
+    controller.flipBoard();
+    const afterFirstFlip = controller.getState();
+    expect(afterFirstFlip.orientation).toBe("black");
+    expect(afterFirstFlip.currentNode.id).toBe("e4/e5");
+    expect(afterFirstFlip.fen).toBe(beforeFlip.fen);
+    expect(afterFirstFlip.moveHistory).toEqual(["e4", "e5"]);
+    expect(afterFirstFlip.lastMove).toEqual(["e7", "e5"]);
+
+    controller.flipBoard();
+    const afterSecondFlip = controller.getState();
+    expect(afterSecondFlip.orientation).toBe("white");
+    expect(afterSecondFlip.currentNode.id).toBe("e4/e5");
+  });
+
+  it("preserves exact node, orientation, and enables Study Mode exploration when switching mid-line from Practice Mode", () => {
+    const controller = createSessionController(BRANCHING_TREE, {
+      mode: "practice",
+      playerColor: "black",
+      rng: () => 0.0, // White auto-plays e4
+    });
+    controller.playMove("e7", "e5"); // mid-line node e4/e5, awaiting opponent White's move
+    const beforeSwitch = controller.getState();
+    expect(beforeSwitch.currentNode.id).toBe("e4/e5");
+    expect(beforeSwitch.orientation).toBe("black");
+    expect(beforeSwitch.awaitingOpponentMove).toBe(true);
+
+    controller.setMode("study");
+    const studyState = controller.getState();
+    expect(studyState.mode).toBe("study");
+    expect(studyState.currentNode.id).toBe("e4/e5");
+    expect(studyState.fen).toBe(beforeSwitch.fen);
+    expect(studyState.orientation).toBe("black");
+    expect(studyState.moveHistory).toEqual(["e4", "e5"]);
+    expect(studyState.awaitingOpponentMove).toBe(false);
+    expect(studyState.candidateContinuations.map((n) => n.id)).toEqual([
+      "e4/e5/Nf3",
+      "e4/e5/Bc4",
+    ]);
+    expect(studyState.canStepBack).toBe(true);
+    expect(studyState.canStepForward).toBe(true);
+  });
+});

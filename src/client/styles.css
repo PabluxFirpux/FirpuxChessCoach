@@ -347,7 +347,8 @@ body {
   font-weight: 600;
 }
 
-.practice-controls {
+.practice-controls,
+.study-controls {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
@@ -448,10 +449,112 @@ body {
 .chip {
   background: #2f2c27;
   border: 1px solid #454139;
+  color: #e6e6e6;
   padding: 0.25rem 0.6rem;
   border-radius: 999px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.9rem;
+}
+
+.continuation-button {
+  cursor: pointer;
+}
+
+.continuation-button:hover {
+  border-color: #81b64c;
+  background: #333b28;
+}
+
+.move-tree-panel {
+  max-height: 360px;
+  overflow-y: auto;
+  background: #1a1815;
+  border: 1px solid #312e29;
+  border-radius: 6px;
+  padding: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.move-tree-root {
+  align-self: flex-start;
+  padding: 0.25rem 0.55rem;
+  border-radius: 5px;
+  border: 1px solid #3a3731;
+  background: #26231f;
+  color: #c2bdb3;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.move-tree-root:hover {
+  background: #332f29;
+  color: #e6e6e6;
+}
+
+.move-tree-root.active {
+  border-color: #81b64c;
+  background: #2c3822;
+  color: #f4f9ee;
+  font-weight: 600;
+}
+
+.move-tree-mainline,
+.move-tree-variation-line {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.move-tree-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.move-tree-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.25rem;
+  align-items: center;
+}
+
+.move-node-button {
+  padding: 0.18rem 0.42rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e6e6e6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86rem;
+  cursor: pointer;
+  line-height: 1.35;
+}
+
+.move-node-button:hover {
+  background: #312e29;
+  border-color: #454139;
+}
+
+.move-node-button.active {
+  background: #2c3822;
+  border-color: #81b64c;
+  color: #f4f9ee;
+  font-weight: 600;
+}
+
+.move-tree-variations {
+  margin-left: 0.75rem;
+  padding-left: 0.65rem;
+  border-left: 2px solid #38342e;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.move-tree-variation {
+  font-size: 0.85rem;
 }
 
 .move-history {

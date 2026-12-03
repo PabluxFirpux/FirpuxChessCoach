@@ -33,6 +33,8 @@ export interface SessionState {
   awaitingOpponentMove: boolean;
   isLineComplete: boolean;
   canStepBack: boolean;
+  canStepForward: boolean;
+  candidateContinuations: OpeningTreeNode[];
   offBookFeedback: OffBookFeedback | null;
   hintArrows: HintArrow[];
   boardRevision: number;
@@ -59,6 +61,9 @@ export interface SessionController {
   playOpponentMove(): MoveResult;
   requestHint(): HintArrow[];
   stepBack(): boolean;
+  stepForward(): boolean;
+  jumpToNode(nodeId: string): boolean;
+  flipBoard(): void;
   reset(): void;
 }
 
@@ -102,11 +107,25 @@ function parseUciMove(uci: string): ParsedUciMove | null {
   };
 }
 
+function buildNodePathIndex(root: OpeningTreeNode): Map<string, OpeningTreeNode[]> {
+  const index = new Map<string, OpeningTreeNode[]>();
+  function visit(node: OpeningTreeNode, path: OpeningTreeNode[]): void {
+    const nextPath = [...path, node];
+    index.set(node.id, nextPath);
+    for (const child of node.children) {
+      visit(child, nextPath);
+    }
+  }
+  visit(root, []);
+  return index;
+}
+
 export function createSessionController(
   tree: OpeningTree,
   options: SessionControllerOptions = {},
 ): SessionController {
   const rng = options.rng ?? Math.random;
+  const nodePathById = buildNodePathIndex(tree.root);
   let mode: SessionMode = options.mode ?? "practice";
   let playerColor: PieceColor = options.playerColor ?? "white";
   let orientation: PieceColor = playerColor;
@@ -212,6 +231,8 @@ export function createSessionController(
         awaitingOpponentMove,
         isLineComplete,
         canStepBack: getStepBackPlies() > 0,
+        canStepForward: mode === "study" && node.children.length > 0,
+        candidateContinuations: mode === "study" ? [...node.children] : [],
         offBookFeedback,
         hintArrows: [...hintArrows],
         boardRevision,
@@ -338,6 +359,48 @@ export function createSessionController(
       hintArrows = [];
       boardRevision += 1;
       return true;
+    },
+
+    stepForward(): boolean {
+      if (mode !== "study") {
+        return false;
+      }
+      const nextChild = currentNode().children[0];
+      if (!nextChild) {
+        return false;
+      }
+      applyTreeChild(nextChild);
+      return true;
+    },
+
+    jumpToNode(nodeId: string): boolean {
+      if (mode !== "study") {
+        return false;
+      }
+      const targetPath = nodePathById.get(nodeId);
+      if (!targetPath) {
+        return false;
+      }
+      chess = new Chess(tree.root.fen);
+      nodePath = [tree.root];
+      lastMove = null;
+      moveHistory = [];
+      offBookFeedback = null;
+      hintArrows = [];
+      for (let i = 1; i < targetPath.length; i += 1) {
+        const child = targetPath[i]!;
+        const parsedUci = child.uci ? parseUciMove(child.uci) : null;
+        const applied = chess.move(parsedUci ?? child.san!);
+        nodePath.push(child);
+        lastMove = [applied.from, applied.to];
+        moveHistory.push(applied.san);
+      }
+      boardRevision += 1;
+      return true;
+    },
+
+    flipBoard(): void {
+      orientation = orientation === "white" ? "black" : "white";
     },
 
     reset(): void {
