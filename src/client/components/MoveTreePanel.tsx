@@ -20,16 +20,16 @@ function formatMoveLabel(node: OpeningTreeNode, forceMoveNumber: boolean): strin
   return san;
 }
 
-interface BranchSegment {
+interface VariationSegment {
   moves: Array<{ node: OpeningTreeNode; label: string }>;
   variations: OpeningTreeNode[];
 }
 
-function collectBranchSegments(
+function collectVariationSegments(
   firstNode: OpeningTreeNode,
   initialSiblings: OpeningTreeNode[],
-): BranchSegment[] {
-  const segments: BranchSegment[] = [];
+): VariationSegment[] {
+  const segments: VariationSegment[] = [];
   let current: OpeningTreeNode | undefined = firstNode;
   let siblings: OpeningTreeNode[] = initialSiblings;
   let forceMoveNumber = true;
@@ -74,12 +74,12 @@ export function MoveTreePanel({ root, currentNodeId, onSelectNode }: MoveTreePan
     activeButtonRef.current?.scrollIntoView({ block: "nearest" });
   }, [currentNodeId]);
 
-  function renderBranch(
+  function renderVariation(
     firstNode: OpeningTreeNode,
     siblings: OpeningTreeNode[],
     depth: number,
   ): ReactNode {
-    const segments = collectBranchSegments(firstNode, siblings);
+    const segments = collectVariationSegments(firstNode, siblings);
     return (
       <div className={depth === 0 ? "move-tree-mainline" : "move-tree-variation-line"}>
         {segments.map((segment) => {
@@ -107,7 +107,7 @@ export function MoveTreePanel({ root, currentNodeId, onSelectNode }: MoveTreePan
                 <div className="move-tree-variations">
                   {segment.variations.map((variationNode) => (
                     <div key={variationNode.id} className="move-tree-variation">
-                      {renderBranch(variationNode, [], depth + 1)}
+                      {renderVariation(variationNode, [], depth + 1)}
                     </div>
                   ))}
                 </div>
@@ -133,7 +133,7 @@ export function MoveTreePanel({ root, currentNodeId, onSelectNode }: MoveTreePan
         Starting position
       </button>
       {root.children.length > 0 ? (
-        renderBranch(root.children[0]!, root.children.slice(1), 0)
+        renderVariation(root.children[0]!, root.children.slice(1), 0)
       ) : (
         <p className="muted">No moves in this Opening.</p>
       )}

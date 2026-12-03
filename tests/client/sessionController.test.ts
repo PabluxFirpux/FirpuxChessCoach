@@ -530,6 +530,12 @@ describe("Session State Controller seam — Study Mode", () => {
     const afterSecondFlip = controller.getState();
     expect(afterSecondFlip.orientation).toBe("white");
     expect(afterSecondFlip.currentNode.id).toBe("e4/e5");
+
+    // Flipping is ignored in Practice Mode (board stays oriented to playerColor)
+    controller.setMode("practice");
+    expect(controller.getState().orientation).toBe("white");
+    controller.flipBoard();
+    expect(controller.getState().orientation).toBe("white");
   });
 
   it("preserves exact node, orientation, and enables Study Mode exploration when switching mid-line from Practice Mode", () => {

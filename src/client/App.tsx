@@ -153,12 +153,16 @@ export function App() {
   }, [fetchOpenings]);
 
   useEffect(() => {
-    if (!selectedOpeningId) {
+    function clearSession() {
       controllerRef.current = null;
       setOpeningTree(null);
       setSessionState(null);
       setPendingPromotion(null);
       setWarnings([]);
+    }
+
+    if (!selectedOpeningId) {
+      clearSession();
       setTreeLoading(false);
       return;
     }
@@ -168,11 +172,7 @@ export function App() {
       try {
         setTreeLoading(true);
         setError(null);
-        setWarnings([]);
-        setPendingPromotion(null);
-        controllerRef.current = null;
-        setOpeningTree(null);
-        setSessionState(null);
+        clearSession();
         const res = await fetch(`/api/openings/tree?id=${encodeURIComponent(openingId)}`);
         if (!res.ok) {
           throw new Error(`Failed to load Opening Tree (${res.status})`);
@@ -184,10 +184,7 @@ export function App() {
         initializeSession(data.tree);
       } catch (err) {
         if (!cancelled) {
-          controllerRef.current = null;
-          setOpeningTree(null);
-          setSessionState(null);
-          setWarnings([]);
+          clearSession();
           setError(err instanceof Error ? err.message : "Failed to load Opening Tree");
         }
       } finally {
@@ -227,7 +224,7 @@ export function App() {
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.altKey || event.ctrlKey || event.metaKey) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
         return;
       }
       const target = event.target as HTMLElement | null;

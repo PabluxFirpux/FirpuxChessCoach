@@ -165,19 +165,34 @@ export function createSessionController(
     return applied.san;
   }
 
-  function applyTreeChild(child: OpeningTreeNode): string {
+  function applyNode(child: OpeningTreeNode): string {
     const parsedUci = child.uci ? parseUciMove(child.uci) : null;
     const applied = chess.move(parsedUci ?? child.san!);
-    return commitMove(child, applied);
+    nodePath.push(child);
+    lastMove = [applied.from, applied.to];
+    moveHistory.push(applied.san);
+    return applied.san;
   }
 
-  function resetSession(): void {
+  function applyTreeChild(child: OpeningTreeNode): string {
+    const san = applyNode(child);
+    offBookFeedback = null;
+    hintArrows = [];
+    boardRevision += 1;
+    return san;
+  }
+
+  function resetBoardToRoot(): void {
     chess = new Chess(tree.root.fen);
     nodePath = [tree.root];
     lastMove = null;
     moveHistory = [];
     offBookFeedback = null;
     hintArrows = [];
+  }
+
+  function resetSession(): void {
+    resetBoardToRoot();
     boardRevision += 1;
 
     if (mode === "practice" && playerColor === "black" && tree.root.children.length > 0) {
@@ -381,25 +396,18 @@ export function createSessionController(
       if (!targetPath) {
         return false;
       }
-      chess = new Chess(tree.root.fen);
-      nodePath = [tree.root];
-      lastMove = null;
-      moveHistory = [];
-      offBookFeedback = null;
-      hintArrows = [];
+      resetBoardToRoot();
       for (let i = 1; i < targetPath.length; i += 1) {
-        const child = targetPath[i]!;
-        const parsedUci = child.uci ? parseUciMove(child.uci) : null;
-        const applied = chess.move(parsedUci ?? child.san!);
-        nodePath.push(child);
-        lastMove = [applied.from, applied.to];
-        moveHistory.push(applied.san);
+        applyNode(targetPath[i]!);
       }
       boardRevision += 1;
       return true;
     },
 
     flipBoard(): void {
+      if (mode !== "study") {
+        return;
+      }
       orientation = orientation === "white" ? "black" : "white";
     },
 
