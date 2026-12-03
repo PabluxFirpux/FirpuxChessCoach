@@ -1,0 +1,23 @@
+{
+  "name": "firpuxchesscoach",
+  "version": "1.0.0",
+  "description": "Chess coach to practice different opening lines",
+  "keywords": [
+    "chess"
+  ],
+  "homepage": "https://github.com/PabluxFirpux/FirpuxChessCoach#readme",
+  "bugs": {
+    "url": "https://github.com/PabluxFirpux/FirpuxChessCoach/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PabluxFirpux/FirpuxChessCoach.git"
+  },
+  "license": "MIT",
+  "author": "PabluxFirpux",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  }
+}
