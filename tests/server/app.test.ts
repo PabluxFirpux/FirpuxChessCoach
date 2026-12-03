@@ -640,4 +640,36 @@ describe("Backend HTTP API seam (createApp)", () => {
     expect(followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3"]).nags).toEqual([]);
     expect(followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "d3"]).nags).toEqual([]);
   });
+
+  it("ignores file-level comments before tag headers and between games without shifting gameIndex", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "leading-comments"));
+    writeFileSync(
+      path.join(dir, "leading-comments", "multi.pgn"),
+      [
+        "; Exported repertoire file",
+        "{ File header note }",
+        '[Event "Game 1"]',
+        "1. e4 e5 *",
+        "",
+        "{ Comment between games }",
+        '[Event "Game 2 - Illegal"]',
+        "1. d4 Ke8 *",
+      ].join("\n"),
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=leading-comments`);
+    expect(res.status).toBe(200);
+    const { tree, warnings } = (await res.json()) as OpeningTreeResponse;
+
+    expect(tree.root.comments).toEqual([]);
+    expect(followPath(tree.root, ["e4", "e5"]).ply).toBe(2);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({
+      file: "multi.pgn",
+      gameIndex: 2,
+      reason: expect.stringMatching(/Ke8/i),
+    });
+  });
 });

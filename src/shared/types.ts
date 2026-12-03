@@ -3,12 +3,18 @@ export type PromotionPiece = "q" | "r" | "b" | "n";
 export type NagSymbol = "!" | "?" | "!!" | "??" | "!?" | "?!";
 export type BoardShapeColor = "green" | "red" | "yellow" | "blue";
 
-export interface BoardShape {
-  kind: "arrow" | "circle";
-  color: BoardShapeColor;
-  from: string;
-  to?: string;
-}
+export type BoardShape =
+  | {
+      kind: "arrow";
+      color: BoardShapeColor;
+      from: string;
+      to: string;
+    }
+  | {
+      kind: "circle";
+      color: BoardShapeColor;
+      from: string;
+    };
 
 export interface NodeComment {
   text: string;

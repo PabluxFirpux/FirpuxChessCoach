@@ -258,7 +258,11 @@ function splitIntoGames(tokens: Token[]): RawGame[] {
 
   function flushGame() {
     if (!hasContent) return;
-    games.push({ headers: currentHeaders, movetext: currentMovetext });
+    const hasHeaders = Object.keys(currentHeaders).length > 0;
+    const hasNonCommentMovetext = currentMovetext.some((t) => t.type !== "COMMENT");
+    if (hasHeaders || hasNonCommentMovetext) {
+      games.push({ headers: currentHeaders, movetext: currentMovetext });
+    }
     currentHeaders = {};
     currentMovetext = [];
     hasContent = false;
@@ -267,8 +271,13 @@ function splitIntoGames(tokens: Token[]): RawGame[] {
   for (const token of tokens) {
     if (token.type === "TAG") {
       if (currentMovetext.length > 0) {
-        flushGame();
-        parenDepth = 0;
+        if (currentMovetext.some((t) => t.type !== "COMMENT")) {
+          flushGame();
+          parenDepth = 0;
+        } else {
+          // Discard file-level or inter-game comments before a game's tag headers.
+          currentMovetext = [];
+        }
       }
       currentHeaders[token.key.toLowerCase()] = token.value;
       hasContent = true;
@@ -315,7 +324,9 @@ const CAL_ITEM_PATTERN = /^([GRYB])([a-h][1-8])([a-h][1-8])$/i;
 const CSL_ITEM_PATTERN = /^([GRYB])([a-h][1-8])$/i;
 
 function shapeKey(shape: BoardShape): string {
-  return `${shape.kind}:${shape.color}:${shape.from}:${shape.to ?? ""}`;
+  return shape.kind === "arrow"
+    ? `arrow:${shape.color}:${shape.from}:${shape.to}`
+    : `circle:${shape.color}:${shape.from}`;
 }
 
 function addUniqueShape(target: BoardShape[], shape: BoardShape): void {
@@ -325,34 +336,31 @@ function addUniqueShape(target: BoardShape[], shape: BoardShape): void {
   }
 }
 
+function parseShapeItem(directive: "cal" | "csl", item: string): BoardShape | null {
+  const parsed = directive === "cal" ? CAL_ITEM_PATTERN.exec(item) : CSL_ITEM_PATTERN.exec(item);
+  if (!parsed) return null;
+  const color = SHAPE_COLOR_MAP[parsed[1]!.toUpperCase()];
+  if (!color) return null;
+  const from = parsed[2]!.toLowerCase();
+  if (directive === "cal") {
+    const to = parsed[3]!.toLowerCase();
+    return from === to ? { kind: "circle", color, from } : { kind: "arrow", color, from, to };
+  }
+  return { kind: "circle", color, from };
+}
+
 function parseCommentAndShapes(rawComment: string): { text: string; shapes: BoardShape[] } {
   const shapes: BoardShape[] = [];
   const stripped = rawComment.replace(
     SHAPE_DIRECTIVE_PATTERN,
     (_match, rawDirective: string, rawArgs: string) => {
-      const directive = rawDirective.toLowerCase();
+      const directive = rawDirective.toLowerCase() as "cal" | "csl";
       for (const rawItem of rawArgs.split(",")) {
         const item = rawItem.trim();
         if (!item) continue;
-        if (directive === "cal") {
-          const parsed = CAL_ITEM_PATTERN.exec(item);
-          if (!parsed) continue;
-          const color = SHAPE_COLOR_MAP[parsed[1]!.toUpperCase()];
-          if (!color) continue;
-          const from = parsed[2]!.toLowerCase();
-          const to = parsed[3]!.toLowerCase();
-          if (from === to) {
-            addUniqueShape(shapes, { kind: "circle", color, from });
-          } else {
-            addUniqueShape(shapes, { kind: "arrow", color, from, to });
-          }
-        } else if (directive === "csl") {
-          const parsed = CSL_ITEM_PATTERN.exec(item);
-          if (!parsed) continue;
-          const color = SHAPE_COLOR_MAP[parsed[1]!.toUpperCase()];
-          if (!color) continue;
-          const from = parsed[2]!.toLowerCase();
-          addUniqueShape(shapes, { kind: "circle", color, from });
+        const shape = parseShapeItem(directive, item);
+        if (shape) {
+          addUniqueShape(shapes, shape);
         }
       }
       return " ";
@@ -378,7 +386,7 @@ const NUMERIC_NAG_MAP: Record<string, NagSymbol> = {
   $6: "?!",
 };
 
-const INLINE_NAG_SET = new Set<string>(["!", "?", "!!", "??", "!?", "?!"]);
+const INLINE_NAG_SET = new Set<string>(Object.values(NUMERIC_NAG_MAP));
 
 function addUniqueNag(target: NagSymbol[], nag: NagSymbol): void {
   if (!target.includes(nag)) {
@@ -410,15 +418,8 @@ function splitSanAndInlineNag(rawSan: string): { san: string; nag?: NagSymbol } 
   return { san: normalized };
 }
 
-function findOrCreateParsedChild(
-  parent: ParsedMoveNode,
-  san: string,
-  uci: string,
-  fen: string,
-): ParsedMoveNode {
-  const existing = parent.children.find((child) => child.san === san);
-  if (existing) return existing;
-  const created: ParsedMoveNode = {
+function createParsedMoveNode(san: string, uci: string, fen: string): ParsedMoveNode {
+  return {
     san,
     uci,
     fen,
@@ -427,20 +428,43 @@ function findOrCreateParsedChild(
     shapes: [],
     children: [],
   };
-  parent.children.push(created);
-  return created;
 }
 
-function parseMovetext(tokens: Token[]): ParsedMoveNode {
-  const root: ParsedMoveNode = {
-    san: "",
-    uci: "",
-    fen: STANDARD_STARTING_FEN,
+export function createOpeningTreeNode(
+  id: string,
+  san: string | null,
+  uci: string | null,
+  fen: string,
+  ply: number,
+): OpeningTreeNode {
+  return {
+    id,
+    san,
+    uci,
+    fen,
+    ply,
     nags: [],
     comments: [],
     shapes: [],
     children: [],
   };
+}
+
+function findOrCreateParsedChild(
+  parent: ParsedMoveNode,
+  san: string,
+  uci: string,
+  fen: string,
+): ParsedMoveNode {
+  const existing = parent.children.find((child) => child.san === san);
+  if (existing) return existing;
+  const created = createParsedMoveNode(san, uci, fen);
+  parent.children.push(created);
+  return created;
+}
+
+function parseMovetext(tokens: Token[]): ParsedMoveNode {
+  const root = createParsedMoveNode("", "", STANDARD_STARTING_FEN);
 
   let cursor = 0;
 
@@ -629,17 +653,13 @@ export function mergeParsedTreeIntoOpeningTree(
     const nextPath = [...pathPrefix, parsedChild.san];
     let targetChild = targetParent.children.find((candidate) => candidate.san === parsedChild.san);
     if (!targetChild) {
-      targetChild = {
-        id: nextPath.join("/"),
-        san: parsedChild.san,
-        uci: parsedChild.uci,
-        fen: parsedChild.fen,
-        ply: targetParent.ply + 1,
-        nags: [],
-        comments: [],
-        shapes: [],
-        children: [],
-      };
+      targetChild = createOpeningTreeNode(
+        nextPath.join("/"),
+        parsedChild.san,
+        parsedChild.uci,
+        parsedChild.fen,
+        targetParent.ply + 1,
+      );
       targetParent.children.push(targetChild);
     }
     mergeParsedTreeIntoOpeningTree(targetChild, parsedChild, sourceFile, nextPath);

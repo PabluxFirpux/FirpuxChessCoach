@@ -7,6 +7,7 @@ import type {
   OpeningTreeNode,
 } from "../shared/types.js";
 import {
+  createOpeningTreeNode,
   mergeParsedTreeIntoOpeningTree,
   parsePgnFile,
   STANDARD_STARTING_FEN,
@@ -161,17 +162,7 @@ export function loadOpeningTree(openingsDir: string, openingId: string): LoadedO
   const folderPath = resolveOpeningFolder(openingsDir, openingId);
   const pgnFiles = listPgnFilesRecursive(folderPath);
 
-  const root: OpeningTreeNode = {
-    id: "root",
-    san: null,
-    uci: null,
-    fen: STANDARD_STARTING_FEN,
-    ply: 0,
-    nags: [],
-    comments: [],
-    shapes: [],
-    children: [],
-  };
+  const root = createOpeningTreeNode("root", null, null, STANDARD_STARTING_FEN, 0);
   const warnings: IngestionWarning[] = [];
 
   for (const fileName of pgnFiles) {

@@ -468,6 +468,32 @@ describe("Session State Controller seam — Practice Mode", () => {
     expect(controller.getState().visibleComments).toEqual([]);
     expect(controller.getState().visibleShapes).toEqual([]);
   });
+
+  it("retains the player's post-move annotations when the opponent's reply has none until the player's next move", () => {
+    const controller = createSessionController(BRANCHING_TREE, {
+      mode: "practice",
+      playerColor: "white",
+      rng: () => 0.99, // opponent plays c5 (which has no comments or shapes)
+    });
+
+    controller.playMove("e2", "e4");
+    expect(controller.getState().visibleComments).toEqual([
+      { text: "Controls d5 and f5.", sources: ["giuoco.pgn"] },
+    ]);
+    expect(controller.getState().visibleShapes).toEqual([
+      { kind: "circle", color: "green", from: "e4" },
+    ]);
+
+    // Opponent responds with 1... c5 (no annotations): 1. e4's annotations stay readable
+    controller.playOpponentMove();
+    expect(controller.getState().currentNode.id).toBe("e4/c5");
+    expect(controller.getState().visibleComments).toEqual([
+      { text: "Controls d5 and f5.", sources: ["giuoco.pgn"] },
+    ]);
+    expect(controller.getState().visibleShapes).toEqual([
+      { kind: "circle", color: "green", from: "e4" },
+    ]);
+  });
 });
 
 describe("Session State Controller seam — Study Mode", () => {

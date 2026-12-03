@@ -53,7 +53,7 @@ function toAutoShapes(
   const shapes: DrawShape[] = [];
   if (boardShapes) {
     for (const shape of boardShapes) {
-      if (shape.kind === "arrow" && shape.to) {
+      if (shape.kind === "arrow") {
         shapes.push({
           orig: shape.from as Key,
           dest: shape.to as Key,

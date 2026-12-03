@@ -239,7 +239,23 @@ export function createSessionController(
         mode === "practice" && !isLineComplete && turn !== playerColor;
       const canMove =
         mode === "study" || (!isLineComplete && !awaitingOpponentMove);
-      const showAnnotations = mode === "study" || node.ply > 0;
+      let visibleComments: NodeComment[] = [];
+      let visibleShapes: BoardShape[] = [];
+      if (mode === "study") {
+        visibleComments = [...node.comments];
+        visibleShapes = [...node.shapes];
+      } else if (node.ply > 0) {
+        const hasOwnAnnotations = node.comments.length > 0 || node.shapes.length > 0;
+        if (hasOwnAnnotations) {
+          visibleComments = [...node.comments];
+          visibleShapes = [...node.shapes];
+        } else if (turn === playerColor && nodePath.length >= 3) {
+          // Retain the player's last played move's annotations when the opponent's reply has none.
+          const previousPlayerNode = nodePath[nodePath.length - 2]!;
+          visibleComments = [...previousPlayerNode.comments];
+          visibleShapes = [...previousPlayerNode.shapes];
+        }
+      }
 
       return {
         openingId: tree.openingId,
@@ -260,8 +276,8 @@ export function createSessionController(
         candidateContinuations: mode === "study" ? [...node.children] : [],
         offBookFeedback,
         hintArrows: [...hintArrows],
-        visibleComments: showAnnotations ? [...node.comments] : [],
-        visibleShapes: showAnnotations ? [...node.shapes] : [],
+        visibleComments,
+        visibleShapes,
         boardRevision,
       };
     },
