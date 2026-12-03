@@ -250,43 +250,37 @@ export function App() {
     setCancelRevision((n) => n + 1);
   }, []);
 
-  function handleModeChange(mode: SessionMode) {
+  function runControllerAction(
+    action: (controller: SessionController) => void,
+    clearPendingPromotion = true,
+  ) {
     const controller = controllerRef.current;
     if (!controller) return;
-    setPendingPromotion(null);
-    controller.setMode(mode);
+    if (clearPendingPromotion) {
+      setPendingPromotion(null);
+    }
+    action(controller);
     setSessionState(controller.getState());
+  }
+
+  function handleModeChange(mode: SessionMode) {
+    runControllerAction((controller) => controller.setMode(mode));
   }
 
   function handlePlayerColorChange(color: PieceColor) {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    setPendingPromotion(null);
-    controller.setPlayerColor(color);
-    setSessionState(controller.getState());
+    runControllerAction((controller) => controller.setPlayerColor(color));
   }
 
   function handleHint() {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    controller.requestHint();
-    setSessionState(controller.getState());
+    runControllerAction((controller) => controller.requestHint(), false);
   }
 
   function handleStepBack() {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    setPendingPromotion(null);
-    controller.stepBack();
-    setSessionState(controller.getState());
+    runControllerAction((controller) => controller.stepBack());
   }
 
   function handleReset() {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    setPendingPromotion(null);
-    controller.reset();
-    setSessionState(controller.getState());
+    runControllerAction((controller) => controller.reset());
   }
 
   function handleReload() {
@@ -393,7 +387,7 @@ export function App() {
               {sessionState.mode === "practice" && sessionState.isLineComplete && (
                 <div className="line-complete-banner" role="status" aria-live="polite">
                   <div className="line-complete-text">
-                    <strong>Line complete!</strong> You reached the end of this branch.
+                    <strong>Line complete!</strong> You reached the end of this Line.
                   </div>
                   <div className="line-complete-actions">
                     <button
@@ -547,39 +541,20 @@ export function App() {
               </div>
 
               {sessionState.mode === "study" && (
-                <>
-                  <div className="detail-block">
-                    <h3>Controls</h3>
-                    <div className="practice-controls">
-                      <button
-                        type="button"
-                        className="action-button"
-                        onClick={handleStepBack}
-                        disabled={!sessionState.canStepBack}
-                      >
-                        Step back
-                      </button>
-                      <button type="button" className="action-button" onClick={handleReset}>
-                        Reset
-                      </button>
+                <div className="detail-block">
+                  <h3>Book continuations</h3>
+                  {sessionState.currentNode.children.length > 0 ? (
+                    <div className="continuation-chips">
+                      {sessionState.currentNode.children.map((child) => (
+                        <span key={child.id} className="chip">
+                          {child.san}
+                        </span>
+                      ))}
                     </div>
-                  </div>
-
-                  <div className="detail-block">
-                    <h3>Book continuations</h3>
-                    {sessionState.currentNode.children.length > 0 ? (
-                      <div className="continuation-chips">
-                        {sessionState.currentNode.children.map((child) => (
-                          <span key={child.id} className="chip">
-                            {child.san}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="muted">No book moves from this position.</p>
-                    )}
-                  </div>
-                </>
+                  ) : (
+                    <p className="muted">No book moves from this position.</p>
+                  )}
+                </div>
               )}
 
               <div className="detail-block">

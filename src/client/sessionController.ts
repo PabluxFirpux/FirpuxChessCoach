@@ -84,6 +84,24 @@ function pickRandomChild(children: OpeningTreeNode[], rng: () => number): Openin
   return children[index]!;
 }
 
+interface ParsedUciMove {
+  from: string;
+  to: string;
+  promotion?: PromotionPiece;
+}
+
+function parseUciMove(uci: string): ParsedUciMove | null {
+  if (uci.length < 4) {
+    return null;
+  }
+  const promotion = uci.length >= 5 ? (uci[4] as PromotionPiece) : undefined;
+  return {
+    from: uci.slice(0, 2),
+    to: uci.slice(2, 4),
+    ...(promotion ? { promotion } : {}),
+  };
+}
+
 export function createSessionController(
   tree: OpeningTree,
   options: SessionControllerOptions = {},
@@ -115,16 +133,11 @@ export function createSessionController(
       .some((m) => m.from === from && m.to === to && Boolean(m.promotion));
   }
 
-  function applyTreeChild(child: OpeningTreeNode): string {
-    const moveArg = child.uci
-      ? {
-          from: child.uci.slice(0, 2),
-          to: child.uci.slice(2, 4),
-          promotion: (child.uci.slice(4) || undefined) as PromotionPiece | undefined,
-        }
-      : child.san!;
-    const applied = chess.move(moveArg);
-    nodePath.push(child);
+  function commitMove(
+    node: OpeningTreeNode,
+    applied: { from: string; to: string; san: string },
+  ): string {
+    nodePath.push(node);
     lastMove = [applied.from, applied.to];
     moveHistory.push(applied.san);
     offBookFeedback = null;
@@ -133,7 +146,13 @@ export function createSessionController(
     return applied.san;
   }
 
-  function resetPracticeLine(): void {
+  function applyTreeChild(child: OpeningTreeNode): string {
+    const parsedUci = child.uci ? parseUciMove(child.uci) : null;
+    const applied = chess.move(parsedUci ?? child.san!);
+    return commitMove(child, applied);
+  }
+
+  function resetSession(): void {
     chess = new Chess(tree.root.fen);
     nodePath = [tree.root];
     lastMove = null;
@@ -166,7 +185,7 @@ export function createSessionController(
     lastMove = latest ? [latest.from, latest.to] : null;
   }
 
-  resetPracticeLine();
+  resetSession();
 
   return {
     getState(): SessionState {
@@ -208,7 +227,7 @@ export function createSessionController(
       hintArrows = [];
       if (nextMode === "practice") {
         orientation = playerColor;
-        resetPracticeLine();
+        resetSession();
       } else {
         boardRevision += 1;
       }
@@ -217,7 +236,7 @@ export function createSessionController(
     setPlayerColor(color: PieceColor): void {
       playerColor = color;
       orientation = color;
-      resetPracticeLine();
+      resetSession();
     },
 
     isPromotionMove(from: string, to: string): boolean {
@@ -263,13 +282,8 @@ export function createSessionController(
           }
           return { accepted: false, reason: "off-book", san: applied.san };
         }
-        nodePath.push(matched);
-        lastMove = [applied.from, applied.to];
-        moveHistory.push(applied.san);
-        offBookFeedback = null;
-        hintArrows = [];
-        boardRevision += 1;
-        return { accepted: true, san: applied.san };
+        const san = commitMove(matched, applied);
+        return { accepted: true, san };
       } catch {
         boardRevision += 1;
         return { accepted: false, reason: "illegal" };
@@ -298,13 +312,11 @@ export function createSessionController(
 
       const arrows: HintArrow[] = [];
       for (const child of node.children) {
-        if (!child.uci || child.uci.length < 4) continue;
-        const promotion = child.uci.length >= 5 ? (child.uci[4] as PromotionPiece) : undefined;
+        const parsed = child.uci ? parseUciMove(child.uci) : null;
+        if (!parsed) continue;
         arrows.push({
-          from: child.uci.slice(0, 2),
-          to: child.uci.slice(2, 4),
-          san: child.san ?? child.uci,
-          ...(promotion ? { promotion } : {}),
+          ...parsed,
+          san: child.san ?? child.uci!,
         });
       }
       hintArrows = arrows;
@@ -329,7 +341,7 @@ export function createSessionController(
     },
 
     reset(): void {
-      resetPracticeLine();
+      resetSession();
     },
   };
 }
