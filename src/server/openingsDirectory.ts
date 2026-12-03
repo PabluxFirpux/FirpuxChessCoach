@@ -1,7 +1,16 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import { Chess } from "chess.js";
-import type { OpeningSummary, OpeningTree, OpeningTreeNode } from "../shared/types.js";
+import type {
+  IngestionWarning,
+  OpeningSummary,
+  OpeningTree,
+  OpeningTreeNode,
+} from "../shared/types.js";
+import {
+  mergeParsedTreeIntoOpeningTree,
+  parsePgnFile,
+  STANDARD_STARTING_FEN,
+} from "./pgnParser.js";
 
 export class InvalidOpeningIdError extends Error {
   constructor(message: string) {
@@ -29,11 +38,60 @@ export function validateOpeningsDirectory(openingsDir: string): string {
   return resolved;
 }
 
-function listDirectPgnFiles(folderPath: string): string[] {
-  return readdirSync(folderPath, { withFileTypes: true })
-    .filter((file) => file.isFile() && file.name.toLowerCase().endsWith(".pgn"))
-    .map((file) => file.name)
-    .sort((a, b) => a.localeCompare(b));
+function listPgnFilesRecursive(folderPath: string, relativePrefix = ""): string[] {
+  const entries = readdirSync(folderPath, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+
+  const files: string[] = [];
+  for (const entry of entries) {
+    const relPath = relativePrefix ? `${relativePrefix}/${entry.name}` : entry.name;
+    const fullPath = path.join(folderPath, entry.name);
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".pgn")) {
+      files.push(relPath);
+    } else if (entry.isDirectory()) {
+      files.push(...listPgnFilesRecursive(fullPath, relPath));
+    }
+  }
+  return files;
+}
+
+function scanOpeningFolder(folderPath: string, relativeId: string, name: string): OpeningSummary | null {
+  const entries = readdirSync(folderPath, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+
+  let directPgnCount = 0;
+  const children: OpeningSummary[] = [];
+
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".pgn")) {
+      directPgnCount += 1;
+    } else if (entry.isDirectory()) {
+      const childId = `${relativeId}/${entry.name}`;
+      const childSummary = scanOpeningFolder(
+        path.join(folderPath, entry.name),
+        childId,
+        entry.name,
+      );
+      if (childSummary) {
+        children.push(childSummary);
+      }
+    }
+  }
+
+  const totalPgnCount =
+    directPgnCount + children.reduce((sum, child) => sum + child.pgnCount, 0);
+  if (totalPgnCount === 0) {
+    return null;
+  }
+
+  return {
+    id: relativeId,
+    name,
+    pgnCount: totalPgnCount,
+    children,
+  };
 }
 
 export function listOpenings(openingsDir: string): OpeningSummary[] {
@@ -43,14 +101,13 @@ export function listOpenings(openingsDir: string): OpeningSummary[] {
 
   const openings: OpeningSummary[] = [];
   for (const entry of entries) {
-    const folderPath = path.join(openingsDir, entry.name);
-    const pgnFiles = listDirectPgnFiles(folderPath);
-    if (pgnFiles.length > 0) {
-      openings.push({
-        id: entry.name,
-        name: entry.name,
-        pgnCount: pgnFiles.length,
-      });
+    const summary = scanOpeningFolder(
+      path.join(openingsDir, entry.name),
+      entry.name,
+      entry.name,
+    );
+    if (summary) {
+      openings.push(summary);
     }
   }
   return openings;
@@ -77,54 +134,66 @@ function resolveOpeningFolder(openingsDir: string, openingId: string): string {
     throw new OpeningNotFoundError(`Opening not found: ${openingId}`);
   }
 
-  return resolvedTarget;
+  const realBase = realpathSync(resolvedBase);
+  const realTarget = realpathSync(resolvedTarget);
+  const realRelative = path.relative(realBase, realTarget);
+  if (realRelative === "" || realRelative.startsWith("..") || path.isAbsolute(realRelative)) {
+    throw new InvalidOpeningIdError(`Opening identifier escapes Openings Directory: ${openingId}`);
+  }
+
+  return realTarget;
 }
 
-export function loadOpeningTree(openingsDir: string, openingId: string): OpeningTree {
-  const folderPath = resolveOpeningFolder(openingsDir, openingId);
-  const pgnFiles = listDirectPgnFiles(folderPath);
+export interface LoadedOpeningTree {
+  tree: OpeningTree;
+  warnings: IngestionWarning[];
+}
 
-  const initialChess = new Chess();
+export function loadOpeningTree(openingsDir: string, openingId: string): LoadedOpeningTree {
+  const folderPath = resolveOpeningFolder(openingsDir, openingId);
+  const pgnFiles = listPgnFilesRecursive(folderPath);
+
   const root: OpeningTreeNode = {
     id: "root",
     san: null,
     uci: null,
-    fen: initialChess.fen(),
+    fen: STANDARD_STARTING_FEN,
     ply: 0,
     children: [],
   };
+  const warnings: IngestionWarning[] = [];
 
   for (const fileName of pgnFiles) {
-    const pgnContent = readFileSync(path.join(folderPath, fileName), "utf8");
-    const game = new Chess();
-    game.loadPgn(pgnContent);
-    const moves = game.history({ verbose: true });
+    let pgnContent: string;
+    try {
+      pgnContent = readFileSync(path.join(folderPath, fileName), "utf8");
+    } catch (error) {
+      warnings.push({
+        file: fileName,
+        reason: error instanceof Error ? `Could not read file: ${error.message}` : "Could not read file",
+      });
+      continue;
+    }
 
-    let current = root;
-    const pathSegments: string[] = [];
-
-    for (const move of moves) {
-      const uci = `${move.from}${move.to}${move.promotion ?? ""}`;
-      pathSegments.push(move.san);
-      let child = current.children.find((candidate) => candidate.san === move.san);
-      if (!child) {
-        child = {
-          id: pathSegments.join("/"),
-          san: move.san,
-          uci,
-          fen: move.after,
-          ply: current.ply + 1,
-          children: [],
-        };
-        current.children.push(child);
-      }
-      current = child;
+    const { trees, warnings: fileWarnings } = parsePgnFile(pgnContent);
+    for (const warning of fileWarnings) {
+      warnings.push({
+        file: fileName,
+        ...(warning.gameIndex !== undefined ? { gameIndex: warning.gameIndex } : {}),
+        reason: warning.reason,
+      });
+    }
+    for (const parsedTree of trees) {
+      mergeParsedTreeIntoOpeningTree(root, parsedTree);
     }
   }
 
   return {
-    openingId,
-    openingName: openingId,
-    root,
+    tree: {
+      openingId,
+      openingName: openingId,
+      root,
+    },
+    warnings,
   };
 }

@@ -49,6 +49,47 @@ body {
   margin-bottom: 1rem;
 }
 
+.warning-banner {
+  background: #3d3014;
+  border: 1px solid #b5892a;
+  color: #ffebc2;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  margin-bottom: 1rem;
+}
+
+.warning-banner-title {
+  margin: 0 0 0.4rem;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.warning-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.reload-button {
+  padding: 0.45rem 0.9rem;
+  border-radius: 6px;
+  border: 1px solid #4a463f;
+  background: #2e2b26;
+  color: #e6e6e6;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.reload-button:hover:not(:disabled) {
+  background: #3b3730;
+}
+
+.reload-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .app-layout {
   display: grid;
   grid-template-columns: 240px minmax(320px, 520px) 1fr;
@@ -76,13 +117,25 @@ body {
   font-size: 1.1rem;
 }
 
-.openings-list {
+.openings-list,
+.openings-sublist {
   list-style: none;
   padding: 0;
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.4rem;
+}
+
+.openings-sublist {
+  margin-top: 0.4rem;
+  padding-left: 0.85rem;
+  border-left: 1px solid #35322c;
+}
+
+.opening-item {
+  display: flex;
+  flex-direction: column;
 }
 
 .opening-button {

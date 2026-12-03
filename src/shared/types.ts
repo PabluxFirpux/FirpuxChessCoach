@@ -5,6 +5,7 @@ export interface OpeningSummary {
   id: string;
   name: string;
   pgnCount: number;
+  children: OpeningSummary[];
 }
 
 export interface OpeningTreeNode {
@@ -22,6 +23,12 @@ export interface OpeningTree {
   root: OpeningTreeNode;
 }
 
+export interface IngestionWarning {
+  file: string;
+  gameIndex?: number;
+  reason: string;
+}
+
 export interface OpeningsListResponse {
   openingsDirectory: string;
   openings: OpeningSummary[];
@@ -29,4 +36,5 @@ export interface OpeningsListResponse {
 
 export interface OpeningTreeResponse {
   tree: OpeningTree;
+  warnings: IngestionWarning[];
 }

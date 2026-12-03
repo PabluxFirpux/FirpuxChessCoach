@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  IngestionWarning,
   OpeningSummary,
   OpeningsListResponse,
   OpeningTree,
@@ -12,51 +13,114 @@ import {
   type SessionState,
 } from "./sessionController.js";
 
+function containsOpeningId(openings: OpeningSummary[], targetId: string): boolean {
+  for (const opening of openings) {
+    if (opening.id === targetId || containsOpeningId(opening.children, targetId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+interface OpeningTreeListProps {
+  openings: OpeningSummary[];
+  selectedOpeningId: string | null;
+  onSelect: (id: string) => void;
+  depth?: number;
+}
+
+function OpeningTreeList({
+  openings,
+  selectedOpeningId,
+  onSelect,
+  depth = 0,
+}: OpeningTreeListProps) {
+  return (
+    <ul className={depth === 0 ? "openings-list" : "openings-sublist"}>
+      {openings.map((opening) => (
+        <li key={opening.id} className="opening-item">
+          <button
+            type="button"
+            className={
+              opening.id === selectedOpeningId
+                ? "opening-button active"
+                : "opening-button"
+            }
+            onClick={() => onSelect(opening.id)}
+          >
+            <span className="opening-name">{opening.name}</span>
+            <span className="opening-count">{opening.pgnCount} PGN</span>
+          </button>
+          {opening.children.length > 0 && (
+            <OpeningTreeList
+              openings={opening.children}
+              selectedOpeningId={selectedOpeningId}
+              onSelect={onSelect}
+              depth={depth + 1}
+            />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function App() {
   const [openingsDir, setOpeningsDir] = useState<string>("");
   const [openings, setOpenings] = useState<OpeningSummary[]>([]);
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(null);
   const [sessionState, setSessionState] = useState<SessionState | null>(null);
+  const [warnings, setWarnings] = useState<IngestionWarning[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [reloading, setReloading] = useState<boolean>(false);
+  const [reloadToken, setReloadToken] = useState<number>(0);
   const controllerRef = useRef<SessionController | null>(null);
+  const selectedOpeningIdRef = useRef<string | null>(null);
+  selectedOpeningIdRef.current = selectedOpeningId;
+
+  const fetchOpenings = useCallback(async (isReload: boolean) => {
+    try {
+      if (isReload) {
+        setReloading(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+
+      const res = await fetch("/api/openings");
+      if (!res.ok) {
+        throw new Error(`Failed to load Openings (${res.status})`);
+      }
+      const data = (await res.json()) as OpeningsListResponse;
+      setOpeningsDir(data.openingsDirectory);
+      setOpenings(data.openings);
+
+      const currentId = selectedOpeningIdRef.current;
+      if (currentId && containsOpeningId(data.openings, currentId)) {
+        if (isReload) {
+          setReloadToken((n) => n + 1);
+        }
+      } else {
+        setSelectedOpeningId(data.openings[0]?.id ?? null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load Openings");
+    } finally {
+      setLoading(false);
+      setReloading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    async function fetchOpenings() {
-      try {
-        setLoading(true);
-        const res = await fetch("/api/openings");
-        if (!res.ok) {
-          throw new Error(`Failed to load Openings (${res.status})`);
-        }
-        const data = (await res.json()) as OpeningsListResponse;
-        if (cancelled) return;
-        setOpeningsDir(data.openingsDirectory);
-        setOpenings(data.openings);
-        if (data.openings[0]) {
-          setSelectedOpeningId(data.openings[0].id);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load Openings");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-    void fetchOpenings();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void fetchOpenings(false);
+  }, [fetchOpenings]);
 
   useEffect(() => {
     if (!selectedOpeningId) {
       controllerRef.current = null;
       setSessionState(null);
+      setWarnings([]);
       return;
     }
 
@@ -64,19 +128,22 @@ export function App() {
     async function fetchOpeningTree(openingId: string) {
       try {
         setError(null);
+        setWarnings([]);
         controllerRef.current = null;
         setSessionState(null);
         const res = await fetch(`/api/openings/tree?id=${encodeURIComponent(openingId)}`);
         if (!res.ok) {
           throw new Error(`Failed to load Opening Tree (${res.status})`);
         }
-        const { tree } = (await res.json()) as OpeningTreeResponse;
+        const data = (await res.json()) as OpeningTreeResponse;
         if (cancelled) return;
-        initializeSession(tree);
+        setWarnings(data.warnings);
+        initializeSession(data.tree);
       } catch (err) {
         if (!cancelled) {
           controllerRef.current = null;
           setSessionState(null);
+          setWarnings([]);
           setError(err instanceof Error ? err.message : "Failed to load Opening Tree");
         }
       }
@@ -86,7 +153,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedOpeningId]);
+  }, [selectedOpeningId, reloadToken]);
 
   function initializeSession(tree: OpeningTree) {
     const controller = createSessionController(tree);
@@ -108,6 +175,10 @@ export function App() {
     setSessionState(controller.getState());
   }
 
+  function handleReload() {
+    void fetchOpenings(true);
+  }
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -119,11 +190,37 @@ export function App() {
             </p>
           )}
         </div>
+        <button
+          type="button"
+          className="reload-button"
+          onClick={handleReload}
+          disabled={reloading || loading}
+        >
+          {reloading ? "Reloading…" : "Reload"}
+        </button>
       </header>
 
       {error && (
         <div className="error-banner" role="alert">
           {error}
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div className="warning-banner" role="status" aria-live="polite">
+          <p className="warning-banner-title">
+            Skipped {warnings.length} {warnings.length === 1 ? "entry" : "entries"} while loading
+            Opening:
+          </p>
+          <ul className="warning-list">
+            {warnings.map((warning, index) => (
+              <li key={`${warning.file}-${warning.gameIndex ?? "file"}-${index}`}>
+                <code>{warning.file}</code>
+                {warning.gameIndex !== undefined ? ` (game ${warning.gameIndex})` : ""}:{" "}
+                {warning.reason}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -135,24 +232,11 @@ export function App() {
           ) : openings.length === 0 ? (
             <p className="muted">No Openings with .pgn files found.</p>
           ) : (
-            <ul className="openings-list">
-              {openings.map((opening) => (
-                <li key={opening.id}>
-                  <button
-                    type="button"
-                    className={
-                      opening.id === selectedOpeningId
-                        ? "opening-button active"
-                        : "opening-button"
-                    }
-                    onClick={() => setSelectedOpeningId(opening.id)}
-                  >
-                    <span className="opening-name">{opening.name}</span>
-                    <span className="opening-count">{opening.pgnCount} PGN</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <OpeningTreeList
+              openings={openings}
+              selectedOpeningId={selectedOpeningId}
+              onSelect={setSelectedOpeningId}
+            />
           )}
         </aside>
 

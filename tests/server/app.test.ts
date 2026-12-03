@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -86,8 +86,8 @@ describe("Backend HTTP API seam (createApp)", () => {
     const body = (await res.json()) as OpeningsListResponse;
     expect(body.openingsDirectory).toBe(path.resolve(dir));
     expect(body.openings).toEqual([
-      { id: "italian-game", name: "italian-game", pgnCount: 2 },
-      { id: "sicilian-defense", name: "sicilian-defense", pgnCount: 1 },
+      { id: "italian-game", name: "italian-game", pgnCount: 2, children: [] },
+      { id: "sicilian-defense", name: "sicilian-defense", pgnCount: 1, children: [] },
     ]);
   });
 
@@ -148,11 +148,328 @@ describe("Backend HTTP API seam (createApp)", () => {
     const listRes = await fetch(`${baseUrl}/api/openings`);
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as OpeningsListResponse;
-    expect(listBody.openings.map((o) => o.id)).toEqual(["italian-game", "sicilian-defense"]);
+    expect(listBody.openings.map((o) => o.id)).toEqual([
+      "italian-game",
+      "ponziani",
+      "sicilian-defense",
+    ]);
 
     const treeRes = await fetch(`${baseUrl}/api/openings/tree?id=italian-game`);
     expect(treeRes.status).toBe(200);
     const { tree } = (await treeRes.json()) as OpeningTreeResponse;
     expect(tree.root.children.map((c) => c.san)).toEqual(["e4"]);
+  });
+
+  it("discovers nested Openings hierarchically and recursively merges PGNs for parent Openings", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "e4", "italian", "two-knights"), { recursive: true });
+    mkdirSync(path.join(dir, "e4", "ruy-lopez"), { recursive: true });
+    mkdirSync(path.join(dir, "e4", "empty-nested"), { recursive: true });
+
+    writeFileSync(path.join(dir, "e4", "root-line.pgn"), "1. e4 e5 2. Nf3 Nc6 3. d4 *");
+    writeFileSync(
+      path.join(dir, "e4", "italian", "giuoco.pgn"),
+      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *",
+    );
+    writeFileSync(
+      path.join(dir, "e4", "italian", "two-knights", "fried-liver.pgn"),
+      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 *",
+    );
+    writeFileSync(
+      path.join(dir, "e4", "ruy-lopez", "morphy.pgn"),
+      "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *",
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const listRes = await fetch(`${baseUrl}/api/openings`);
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as OpeningsListResponse;
+
+    expect(listBody.openings).toEqual([
+      {
+        id: "e4",
+        name: "e4",
+        pgnCount: 4,
+        children: [
+          {
+            id: "e4/italian",
+            name: "italian",
+            pgnCount: 2,
+            children: [
+              {
+                id: "e4/italian/two-knights",
+                name: "two-knights",
+                pgnCount: 1,
+                children: [],
+              },
+            ],
+          },
+          {
+            id: "e4/ruy-lopez",
+            name: "ruy-lopez",
+            pgnCount: 1,
+            children: [],
+          },
+        ],
+      },
+    ]);
+
+    // Selecting parent "e4" recursively merges all 4 PGNs
+    const parentTreeRes = await fetch(`${baseUrl}/api/openings/tree?id=e4`);
+    expect(parentTreeRes.status).toBe(200);
+    const parentBody = (await parentTreeRes.json()) as OpeningTreeResponse;
+    const afterNc6 = followPath(parentBody.tree.root, ["e4", "e5", "Nf3", "Nc6"]);
+    expect(afterNc6.children.map((c) => c.san).sort()).toEqual(["Bb5", "Bc4", "d4"]);
+
+    const afterBc4 = followPath(parentBody.tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4"]);
+    expect(afterBc4.children.map((c) => c.san).sort()).toEqual(["Bc5", "Nf6"]);
+
+    // Selecting nested child "e4/italian" merges only italian + two-knights
+    const childTreeRes = await fetch(
+      `${baseUrl}/api/openings/tree?id=${encodeURIComponent("e4/italian")}`,
+    );
+    expect(childTreeRes.status).toBe(200);
+    const childBody = (await childTreeRes.json()) as OpeningTreeResponse;
+    const childAfterNc6 = followPath(childBody.tree.root, ["e4", "e5", "Nf3", "Nc6"]);
+    expect(childAfterNc6.children.map((c) => c.san)).toEqual(["Bc4"]);
+    expect(
+      followPath(childBody.tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4"]).children.map((c) => c.san),
+    ).toEqual(["Bc5", "Nf6"]);
+  });
+
+  it("parses multi-game PGNs and arbitrarily nested RAV variations into a strict move-sequence Opening Tree", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "multi-rav"));
+    writeFileSync(
+      path.join(dir, "multi-rav", "study.pgn"),
+      [
+        '[Event "Game 1 - Nested RAV"]',
+        '[Result "*"]',
+        "",
+        "1. e4 e5 { main reply } { [%cal Re5d4] } 2. Nf3 Nc6 (2... Nf6 $1 ; Petroff",
+        "3. Nxe5 d6 (3... Nxe4 4. Qe2 Qe7)) 3. c3 Nf6 4. d4 exd4 (4... Nxe4 5. d5 Ne7 (5... Bc5)) *",
+        "",
+        '[Event "Game 2 - Separate Line"]',
+        '[Result "1-0"]',
+        "",
+        "1. e4 c5! 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 1-0",
+        "",
+      ].join("\n"),
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=multi-rav`);
+    expect(res.status).toBe(200);
+    const { tree } = (await res.json()) as OpeningTreeResponse;
+
+    // Both Game 1 (e5) and Game 2 (c5) merged under 1. e4
+    const afterE4 = followPath(tree.root, ["e4"]);
+    expect(afterE4.children.map((c) => c.san)).toEqual(["e5", "c5"]);
+
+    // Nested RAV under 2. Nf3: Nc6 (main) and Nf6 (variation with nested 3... Nxe4)
+    const afterNf3 = followPath(tree.root, ["e4", "e5", "Nf3"]);
+    expect(afterNf3.children.map((c) => c.san)).toEqual(["Nc6", "Nf6"]);
+    const afterPetroffNxe5 = followPath(tree.root, ["e4", "e5", "Nf3", "Nf6", "Nxe5"]);
+    expect(afterPetroffNxe5.children.map((c) => c.san)).toEqual(["d6", "Nxe4"]);
+    expect(
+      followPath(tree.root, ["e4", "e5", "Nf3", "Nf6", "Nxe5", "Nxe4", "Qe2", "Qe7"]).ply,
+    ).toBe(8);
+
+    // Nested RAV under 4. d4: exd4 (main) and Nxe4 -> 5. d5 Ne7 / Bc5
+    const afterD5 = followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "c3", "Nf6", "d4", "Nxe4", "d5"]);
+    expect(afterD5.children.map((c) => c.san)).toEqual(["Ne7", "Bc5"]);
+
+    // Game 2 continuation
+    expect(followPath(tree.root, ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6"]).ply).toBe(8);
+  });
+
+  it("keeps transpositions as separate branches in the Opening Tree", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "transpositions"));
+    writeFileSync(
+      path.join(dir, "transpositions", "orders.pgn"),
+      [
+        '[Event "Order A"]',
+        "1. e4 e5 2. Nf3 Nf6 3. Bc4 Nc6 *",
+        "",
+        '[Event "Order B"]',
+        "1. e4 e5 2. Bc4 Nf6 3. Nf3 d6 *",
+      ].join("\n"),
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=transpositions`);
+    expect(res.status).toBe(200);
+    const { tree } = (await res.json()) as OpeningTreeResponse;
+
+    const branchA = followPath(tree.root, ["e4", "e5", "Nf3", "Nf6", "Bc4"]);
+    const branchB = followPath(tree.root, ["e4", "e5", "Bc4", "Nf6", "Nf3"]);
+
+    expect(branchA.fen).toBe(branchB.fen);
+    expect(branchA.id).not.toBe(branchB.id);
+    expect(branchA.children.map((c) => c.san)).toEqual(["Nc6"]);
+    expect(branchB.children.map((c) => c.san)).toEqual(["d6"]);
+  });
+
+  it("ingests the real Lichess Ponziani study PGNs with deeply nested RAVs and annotations", async () => {
+    const sampleDir = path.resolve(process.cwd(), "openings");
+    const baseUrl = await startTestServer(sampleDir);
+
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=ponziani`);
+    expect(res.status).toBe(200);
+    const { tree, warnings } = (await res.json()) as OpeningTreeResponse;
+    expect(warnings).toEqual([]);
+
+    // Sibling RAVs at 3... from variations-overview.pgn
+    const afterC3 = followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "c3"]);
+    expect(afterC3.children.map((c) => c.san)).toEqual(
+      expect.arrayContaining(["Nf6", "f5", "Be7", "d6", "Nge7", "g6", "Bc5", "Qe7", "a6", "d5"]),
+    );
+
+    // Deeply nested RAV from janischminckwitz.pgn: 5... Ne4 6. cxd4 Bb4+ 7. Nbd2 Bxd2+ 8. Bxd2 Nxd2 9. Qxd2 O-O 10. Bb5
+    const deepNode = followPath(tree.root, [
+      "e4",
+      "e5",
+      "Nf3",
+      "Nc6",
+      "c3",
+      "Nf6",
+      "d4",
+      "exd4",
+      "e5",
+      "Ne4",
+      "cxd4",
+      "Bb4+",
+      "Nbd2",
+      "Bxd2+",
+      "Bxd2",
+      "Nxd2",
+      "Qxd2",
+      "O-O",
+      "Bb5",
+    ]);
+    expect(deepNode.san).toBe("Bb5");
+    expect(deepNode.ply).toBe(19);
+  });
+
+  it("skips malformed files, illegal-move games, and non-standard FEN games with structured warnings", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "mixed", "sub"), { recursive: true });
+
+    // Valid single-game PGN
+    writeFileSync(path.join(dir, "mixed", "a-valid.pgn"), "1. e4 e5 2. Nf3 Nc6 *");
+
+    // Malformed PGN (unclosed comment)
+    writeFileSync(
+      path.join(dir, "mixed", "b-malformed.pgn"),
+      "1. d4 d5 { unclosed comment",
+    );
+
+    // Multi-game PGN with 1 valid, 1 illegal move, 1 custom FEN, 1 valid
+    writeFileSync(
+      path.join(dir, "mixed", "sub", "c-multi.pgn"),
+      [
+        '[Event "Valid 1"]',
+        "1. e4 c5 2. Nf3 d6 *",
+        "",
+        '[Event "Illegal Move"]',
+        "1. c4 e5 2. Ke5 *",
+        "",
+        '[Event "Custom FEN"]',
+        '[SetUp "1"]',
+        '[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]',
+        "1... c5 2. Nf3 *",
+        "",
+        '[Event "Valid 2"]',
+        "1. e4 e6 2. d4 d5 *",
+      ].join("\n"),
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=mixed`);
+    expect(res.status).toBe(200);
+
+    const { tree, warnings } = (await res.json()) as OpeningTreeResponse;
+
+    // Valid games were ingested; broken game's "1. c4" did NOT pollute the tree
+    expect(tree.root.children.map((c) => c.san)).toEqual(["e4"]);
+    const afterE4 = followPath(tree.root, ["e4"]);
+    expect(afterE4.children.map((c) => c.san)).toEqual(["e5", "c5", "e6"]);
+
+    expect(warnings).toHaveLength(3);
+    expect(warnings[0]).toMatchObject({
+      file: "b-malformed.pgn",
+      reason: expect.stringMatching(/unclosed/i),
+    });
+    expect(warnings[1]).toMatchObject({
+      file: "sub/c-multi.pgn",
+      gameIndex: 2,
+      reason: expect.stringMatching(/Ke5/i),
+    });
+    expect(warnings[2]).toMatchObject({
+      file: "sub/c-multi.pgn",
+      gameIndex: 3,
+      reason: expect.stringMatching(/FEN/i),
+    });
+  });
+
+  it("rejects nested path traversal attempts and symlinks escaping the Openings Directory", async () => {
+    const dir = makeTempDir();
+    const outsideDir = makeTempDir();
+    mkdirSync(path.join(dir, "italian-game"));
+    writeFileSync(path.join(dir, "italian-game", "main.pgn"), "1. e4 e5 *");
+    writeFileSync(path.join(outsideDir, "secret.pgn"), "1. d4 d5 *");
+    symlinkSync(outsideDir, path.join(dir, "escaped-link"));
+
+    const baseUrl = await startTestServer(dir);
+
+    for (const badId of [
+      "../outside",
+      "italian-game/../../outside",
+      "/etc",
+      "italian-game\\..\\outside",
+      "escaped-link",
+    ]) {
+      const res = await fetch(`${baseUrl}/api/openings/tree?id=${encodeURIComponent(badId)}`);
+      expect(res.status, `expected 400 for id=${badId}`).toBe(400);
+    }
+  });
+
+  it("reloads new Openings, edited PGNs, and warnings from disk without restarting the server", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "italian-game"));
+    writeFileSync(path.join(dir, "italian-game", "main.pgn"), "1. e4 e5 2. Nf3 Nc6 *");
+
+    const baseUrl = await startTestServer(dir);
+
+    const initialList = (await (await fetch(`${baseUrl}/api/openings`)).json()) as OpeningsListResponse;
+    expect(initialList.openings.map((o) => o.id)).toEqual(["italian-game"]);
+
+    const initialTree = (await (
+      await fetch(`${baseUrl}/api/openings/tree?id=italian-game`)
+    ).json()) as OpeningTreeResponse;
+    expect(followPath(initialTree.tree.root, ["e4", "e5", "Nf3", "Nc6"]).children).toEqual([]);
+    expect(initialTree.warnings).toEqual([]);
+
+    // Mutate disk while server is running
+    writeFileSync(
+      path.join(dir, "italian-game", "main.pgn"),
+      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *",
+    );
+    writeFileSync(path.join(dir, "italian-game", "broken.pgn"), "1. e4 Ke8 *");
+    mkdirSync(path.join(dir, "french-defense"));
+    writeFileSync(path.join(dir, "french-defense", "advance.pgn"), "1. e4 e6 2. d4 d5 3. e5 *");
+
+    const reloadedList = (await (await fetch(`${baseUrl}/api/openings`)).json()) as OpeningsListResponse;
+    expect(reloadedList.openings.map((o) => o.id)).toEqual(["french-defense", "italian-game"]);
+
+    const reloadedTree = (await (
+      await fetch(`${baseUrl}/api/openings/tree?id=italian-game`)
+    ).json()) as OpeningTreeResponse;
+    expect(
+      followPath(reloadedTree.tree.root, ["e4", "e5", "Nf3", "Nc6"]).children.map((c) => c.san),
+    ).toEqual(["Bc4"]);
+    expect(reloadedTree.warnings).toHaveLength(1);
+    expect(reloadedTree.warnings[0]?.file).toBe("broken.pgn");
   });
 });

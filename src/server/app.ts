@@ -30,9 +30,7 @@ export function createApp(openingsDir: string): Express {
     }
 
     try {
-      const payload: OpeningTreeResponse = {
-        tree: loadOpeningTree(resolvedDir, openingId),
-      };
+      const payload: OpeningTreeResponse = loadOpeningTree(resolvedDir, openingId);
       res.json(payload);
     } catch (error) {
       if (error instanceof InvalidOpeningIdError) {
