@@ -38,16 +38,22 @@ export function validateOpeningsDirectory(openingsDir: string): string {
   return resolved;
 }
 
-function listPgnFilesRecursive(folderPath: string, relativePrefix = ""): string[] {
-  const entries = readdirSync(folderPath, { withFileTypes: true }).sort((a, b) =>
+function readSortedEntries(folderPath: string) {
+  return readdirSync(folderPath, { withFileTypes: true }).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
+}
 
+function isPgnFile(entry: { isFile(): boolean; name: string }): boolean {
+  return entry.isFile() && entry.name.toLowerCase().endsWith(".pgn");
+}
+
+function listPgnFilesRecursive(folderPath: string, relativePrefix = ""): string[] {
   const files: string[] = [];
-  for (const entry of entries) {
+  for (const entry of readSortedEntries(folderPath)) {
     const relPath = relativePrefix ? `${relativePrefix}/${entry.name}` : entry.name;
     const fullPath = path.join(folderPath, entry.name);
-    if (entry.isFile() && entry.name.toLowerCase().endsWith(".pgn")) {
+    if (isPgnFile(entry)) {
       files.push(relPath);
     } else if (entry.isDirectory()) {
       files.push(...listPgnFilesRecursive(fullPath, relPath));
@@ -57,15 +63,11 @@ function listPgnFilesRecursive(folderPath: string, relativePrefix = ""): string[
 }
 
 function scanOpeningFolder(folderPath: string, relativeId: string, name: string): OpeningSummary | null {
-  const entries = readdirSync(folderPath, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
-
   let directPgnCount = 0;
   const children: OpeningSummary[] = [];
 
-  for (const entry of entries) {
-    if (entry.isFile() && entry.name.toLowerCase().endsWith(".pgn")) {
+  for (const entry of readSortedEntries(folderPath)) {
+    if (isPgnFile(entry)) {
       directPgnCount += 1;
     } else if (entry.isDirectory()) {
       const childId = `${relativeId}/${entry.name}`;
@@ -113,6 +115,18 @@ export function listOpenings(openingsDir: string): OpeningSummary[] {
   return openings;
 }
 
+function assertInsideDirectory(baseDir: string, targetPath: string, openingId: string): void {
+  const relative = path.relative(baseDir, targetPath);
+  if (
+    relative === "" ||
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new InvalidOpeningIdError(`Opening identifier escapes Openings Directory: ${openingId}`);
+  }
+}
+
 function resolveOpeningFolder(openingsDir: string, openingId: string): string {
   if (
     !openingId ||
@@ -125,10 +139,7 @@ function resolveOpeningFolder(openingsDir: string, openingId: string): string {
 
   const resolvedBase = path.resolve(openingsDir);
   const resolvedTarget = path.resolve(resolvedBase, openingId);
-  const relative = path.relative(resolvedBase, resolvedTarget);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new InvalidOpeningIdError(`Opening identifier escapes Openings Directory: ${openingId}`);
-  }
+  assertInsideDirectory(resolvedBase, resolvedTarget, openingId);
 
   if (!existsSync(resolvedTarget) || !statSync(resolvedTarget).isDirectory()) {
     throw new OpeningNotFoundError(`Opening not found: ${openingId}`);
@@ -136,10 +147,7 @@ function resolveOpeningFolder(openingsDir: string, openingId: string): string {
 
   const realBase = realpathSync(resolvedBase);
   const realTarget = realpathSync(resolvedTarget);
-  const realRelative = path.relative(realBase, realTarget);
-  if (realRelative === "" || realRelative.startsWith("..") || path.isAbsolute(realRelative)) {
-    throw new InvalidOpeningIdError(`Opening identifier escapes Openings Directory: ${openingId}`);
-  }
+  assertInsideDirectory(realBase, realTarget, openingId);
 
   return realTarget;
 }

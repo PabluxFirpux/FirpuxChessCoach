@@ -22,19 +22,19 @@ function containsOpeningId(openings: OpeningSummary[], targetId: string): boolea
   return false;
 }
 
-interface OpeningTreeListProps {
+interface OpeningsHierarchyListProps {
   openings: OpeningSummary[];
   selectedOpeningId: string | null;
   onSelect: (id: string) => void;
   depth?: number;
 }
 
-function OpeningTreeList({
+function OpeningsHierarchyList({
   openings,
   selectedOpeningId,
   onSelect,
   depth = 0,
-}: OpeningTreeListProps) {
+}: OpeningsHierarchyListProps) {
   return (
     <ul className={depth === 0 ? "openings-list" : "openings-sublist"}>
       {openings.map((opening) => (
@@ -52,7 +52,7 @@ function OpeningTreeList({
             <span className="opening-count">{opening.pgnCount} PGN</span>
           </button>
           {opening.children.length > 0 && (
-            <OpeningTreeList
+            <OpeningsHierarchyList
               openings={opening.children}
               selectedOpeningId={selectedOpeningId}
               onSelect={onSelect}
@@ -74,12 +74,15 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [reloading, setReloading] = useState<boolean>(false);
+  const [treeLoading, setTreeLoading] = useState<boolean>(false);
   const [reloadToken, setReloadToken] = useState<number>(0);
   const controllerRef = useRef<SessionController | null>(null);
   const selectedOpeningIdRef = useRef<string | null>(null);
   selectedOpeningIdRef.current = selectedOpeningId;
+  const openingsRequestSeqRef = useRef<number>(0);
 
   const fetchOpenings = useCallback(async (isReload: boolean) => {
+    const requestSeq = ++openingsRequestSeqRef.current;
     try {
       if (isReload) {
         setReloading(true);
@@ -93,6 +96,8 @@ export function App() {
         throw new Error(`Failed to load Openings (${res.status})`);
       }
       const data = (await res.json()) as OpeningsListResponse;
+      if (requestSeq !== openingsRequestSeqRef.current) return;
+
       setOpeningsDir(data.openingsDirectory);
       setOpenings(data.openings);
 
@@ -105,10 +110,13 @@ export function App() {
         setSelectedOpeningId(data.openings[0]?.id ?? null);
       }
     } catch (err) {
+      if (requestSeq !== openingsRequestSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load Openings");
     } finally {
-      setLoading(false);
-      setReloading(false);
+      if (requestSeq === openingsRequestSeqRef.current) {
+        setLoading(false);
+        setReloading(false);
+      }
     }
   }, []);
 
@@ -121,12 +129,14 @@ export function App() {
       controllerRef.current = null;
       setSessionState(null);
       setWarnings([]);
+      setTreeLoading(false);
       return;
     }
 
     let cancelled = false;
     async function fetchOpeningTree(openingId: string) {
       try {
+        setTreeLoading(true);
         setError(null);
         setWarnings([]);
         controllerRef.current = null;
@@ -145,6 +155,10 @@ export function App() {
           setSessionState(null);
           setWarnings([]);
           setError(err instanceof Error ? err.message : "Failed to load Opening Tree");
+        }
+      } finally {
+        if (!cancelled) {
+          setTreeLoading(false);
         }
       }
     }
@@ -194,9 +208,9 @@ export function App() {
           type="button"
           className="reload-button"
           onClick={handleReload}
-          disabled={reloading || loading}
+          disabled={reloading || loading || treeLoading}
         >
-          {reloading ? "Reloading…" : "Reload"}
+          {reloading || treeLoading ? "Reloading…" : "Reload"}
         </button>
       </header>
 
@@ -232,7 +246,7 @@ export function App() {
           ) : openings.length === 0 ? (
             <p className="muted">No Openings with .pgn files found.</p>
           ) : (
-            <OpeningTreeList
+            <OpeningsHierarchyList
               openings={openings}
               selectedOpeningId={selectedOpeningId}
               onSelect={setSelectedOpeningId}

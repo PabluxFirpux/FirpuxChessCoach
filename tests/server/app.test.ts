@@ -472,4 +472,33 @@ describe("Backend HTTP API seam (createApp)", () => {
     expect(reloadedTree.warnings).toHaveLength(1);
     expect(reloadedTree.warnings[0]?.file).toBe("broken.pgn");
   });
+
+  it("handles adjacent NAG/result tokens and isolates unclosed RAVs per game in multi-game PGNs", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "edge-cases"));
+    writeFileSync(
+      path.join(dir, "edge-cases", "multi.pgn"),
+      [
+        '[Event "Unclosed RAV"]',
+        "1. d4 d5 (1... Nf6 2. c4 *",
+        "",
+        '[Event "Compact Tokens"]',
+        "1. e4$1 e5*",
+      ].join("\n"),
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=edge-cases`);
+    expect(res.status).toBe(200);
+    const { tree, warnings } = (await res.json()) as OpeningTreeResponse;
+
+    expect(followPath(tree.root, ["e4", "e5"]).ply).toBe(2);
+    expect(tree.root.children.map((c) => c.san)).toEqual(["e4"]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({
+      file: "multi.pgn",
+      gameIndex: 1,
+      reason: expect.stringMatching(/unclosed/i),
+    });
+  });
 });

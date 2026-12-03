@@ -47,6 +47,14 @@ function tokenizePgn(rawInput: string): Token[] {
   let i = 0;
   const len = input.length;
 
+  function skipHorizontalWhitespace(): void {
+    while (i < len && (input[i] === " " || input[i] === "\t")) {
+      i += 1;
+    }
+  }
+
+  const RESULT_TOKENS = ["1/2-1/2", "1-0", "0-1"] as const;
+
   while (i < len) {
     const ch = input[i]!;
 
@@ -90,7 +98,7 @@ function tokenizePgn(rawInput: string): Token[] {
     // Tag pair [Key "Value"]
     if (ch === "[") {
       i += 1;
-      while (i < len && (input[i] === " " || input[i] === "\t")) i += 1;
+      skipHorizontalWhitespace();
 
       const keyStart = i;
       while (i < len && /[A-Za-z0-9_-]/.test(input[i]!)) i += 1;
@@ -99,7 +107,7 @@ function tokenizePgn(rawInput: string): Token[] {
         throw new PgnSyntaxError("Malformed PGN: missing tag name inside '[...]'");
       }
 
-      while (i < len && (input[i] === " " || input[i] === "\t")) i += 1;
+      skipHorizontalWhitespace();
       if (input[i] !== '"') {
         throw new PgnSyntaxError(`Malformed PGN: expected quoted value for tag [${key}]`);
       }
@@ -129,7 +137,7 @@ function tokenizePgn(rawInput: string): Token[] {
         throw new PgnSyntaxError(`Malformed PGN: unclosed string in tag [${key}]`);
       }
 
-      while (i < len && (input[i] === " " || input[i] === "\t")) i += 1;
+      skipHorizontalWhitespace();
       if (input[i] !== "]") {
         throw new PgnSyntaxError(`Malformed PGN: expected ']' after tag [${key}]`);
       }
@@ -170,19 +178,16 @@ function tokenizePgn(rawInput: string): Token[] {
     }
 
     // Check game result tokens before move numbers/symbols
-    if (input.startsWith("1/2-1/2", i) && isTokenBoundary(input[i + 7])) {
-      tokens.push({ type: "RESULT", value: "1/2-1/2" });
-      i += 7;
-      continue;
+    let matchedResult = false;
+    for (const resultToken of RESULT_TOKENS) {
+      if (input.startsWith(resultToken, i) && isTokenBoundary(input[i + resultToken.length])) {
+        tokens.push({ type: "RESULT", value: resultToken });
+        i += resultToken.length;
+        matchedResult = true;
+        break;
+      }
     }
-    if (input.startsWith("1-0", i) && isTokenBoundary(input[i + 3])) {
-      tokens.push({ type: "RESULT", value: "1-0" });
-      i += 3;
-      continue;
-    }
-    if (input.startsWith("0-1", i) && isTokenBoundary(input[i + 3])) {
-      tokens.push({ type: "RESULT", value: "0-1" });
-      i += 3;
+    if (matchedResult) {
       continue;
     }
 
@@ -209,10 +214,7 @@ function tokenizePgn(rawInput: string): Token[] {
 
     // Symbol (SAN move or unexpected token)
     const start = i;
-    while (
-      i < len &&
-      !/[\s(){};\[\]]/.test(input[i]!)
-    ) {
+    while (i < len && !/[\s(){};\[\]*$]/.test(input[i]!)) {
       i += 1;
     }
     const symbol = input.slice(start, i);
@@ -226,7 +228,7 @@ function tokenizePgn(rawInput: string): Token[] {
 }
 
 function isTokenBoundary(ch: string | undefined): boolean {
-  return ch === undefined || /[\s(){};\[\]]/.test(ch);
+  return ch === undefined || /[\s(){};\[\]*$]/.test(ch);
 }
 
 interface RawGame {
@@ -251,8 +253,9 @@ function splitIntoGames(tokens: Token[]): RawGame[] {
 
   for (const token of tokens) {
     if (token.type === "TAG") {
-      if (parenDepth === 0 && currentMovetext.length > 0) {
+      if (currentMovetext.length > 0) {
         flushGame();
+        parenDepth = 0;
       }
       currentHeaders[token.key.toLowerCase()] = token.value;
       hasContent = true;
