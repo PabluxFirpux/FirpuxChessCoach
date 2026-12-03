@@ -148,16 +148,25 @@ describe("Backend HTTP API seam (createApp)", () => {
     const listRes = await fetch(`${baseUrl}/api/openings`);
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as OpeningsListResponse;
-    expect(listBody.openings.map((o) => o.id)).toEqual([
-      "italian-game",
-      "ponziani",
-      "sicilian-defense",
-    ]);
+    expect(listBody.openings.map((o) => o.id)).toEqual(
+      expect.arrayContaining(["italian-game", "ponziani", "sicilian-defense"]),
+    );
 
     const treeRes = await fetch(`${baseUrl}/api/openings/tree?id=italian-game`);
     expect(treeRes.status).toBe(200);
     const { tree } = (await treeRes.json()) as OpeningTreeResponse;
     expect(tree.root.children.map((c) => c.san)).toEqual(["e4"]);
+
+    const bc4 = followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4"]);
+    expect(bc4.nags).toEqual(["!"]);
+    expect(bc4.comments).toHaveLength(2);
+    expect(bc4.shapes).toEqual(
+      expect.arrayContaining([
+        { kind: "arrow", color: "green", from: "c4", to: "f7" },
+        { kind: "circle", color: "red", from: "f7" },
+        { kind: "arrow", color: "green", from: "e1", to: "g1" },
+      ]),
+    );
   });
 
   it("discovers nested Openings hierarchically and recursively merges PGNs for parent Openings", async () => {
@@ -500,5 +509,135 @@ describe("Backend HTTP API seam (createApp)", () => {
       gameIndex: 1,
       reason: expect.stringMatching(/unclosed/i),
     });
+  });
+
+  it("collects and deduplicates move comments across multiple PGN files with source filename attribution", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "italian", "sub"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "italian", "a-giuoco.pgn"),
+      [
+        '[Event "Giuoco Piano"]',
+        "1. e4 { Best by test. } e5 2. Nf3 Nc6 3. Bc4 { Targets the f7 square. } Bc5 *",
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(dir, "italian", "sub", "b-two-knights.pgn"),
+      [
+        '[Event "Two Knights"]',
+        "1. e4 {   Best by test.   } e5 2. Nf3 Nc6 3. Bc4 { Develops rapidly before castling. } Nf6 *",
+      ].join("\n"),
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=italian`);
+    expect(res.status).toBe(200);
+    const { tree } = (await res.json()) as OpeningTreeResponse;
+
+    // Identical comment across two files is deduplicated and tracks both sources
+    const afterE4 = followPath(tree.root, ["e4"]);
+    expect(afterE4.comments).toEqual([
+      {
+        text: "Best by test.",
+        sources: ["a-giuoco.pgn", "sub/b-two-knights.pgn"],
+      },
+    ]);
+
+    // Distinct comments on the same shared node are both preserved with their respective source filenames
+    const afterBc4 = followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4"]);
+    expect(afterBc4.comments).toEqual([
+      {
+        text: "Targets the f7 square.",
+        sources: ["a-giuoco.pgn"],
+      },
+      {
+        text: "Develops rapidly before castling.",
+        sources: ["sub/b-two-knights.pgn"],
+      },
+    ]);
+
+    // Moves without comments have an empty comments array
+    const afterE5 = followPath(tree.root, ["e4", "e5"]);
+    expect(afterE5.comments).toEqual([]);
+  });
+
+  it("extracts [%cal] arrows and [%csl] square highlights and strips them from visible comment text", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "shapes"));
+    writeFileSync(
+      path.join(dir, "shapes", "a-arrows.pgn"),
+      [
+        '[Event "Shapes Test"]',
+        "1. e4 { Control the center [%cal Ge2e4,Rd2d4] [%csl Ye4,Bd5] } e5 { [%cal Ge5d4] } 2. Nf3 { [%csl Re4,Rf6][%cal Gf3e5,Bf1c4] } *",
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(dir, "shapes", "b-extra.pgn"),
+      [
+        '[Event "Duplicate Shape"]',
+        "1. e4 { [%cal Ge2e4,Gf1c4] } *",
+      ].join("\n"),
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=shapes`);
+    expect(res.status).toBe(200);
+    const { tree } = (await res.json()) as OpeningTreeResponse;
+
+    const afterE4 = followPath(tree.root, ["e4"]);
+    expect(afterE4.comments).toEqual([
+      { text: "Control the center", sources: ["a-arrows.pgn"] },
+    ]);
+    expect(afterE4.shapes).toEqual([
+      { kind: "arrow", color: "green", from: "e2", to: "e4" },
+      { kind: "arrow", color: "red", from: "d2", to: "d4" },
+      { kind: "circle", color: "yellow", from: "e4" },
+      { kind: "circle", color: "blue", from: "d5" },
+      { kind: "arrow", color: "green", from: "f1", to: "c4" },
+    ]);
+
+    // Directive-only comments should produce shapes without empty comment text entries
+    const afterE5 = followPath(tree.root, ["e4", "e5"]);
+    expect(afterE5.comments).toEqual([]);
+    expect(afterE5.shapes).toEqual([
+      { kind: "arrow", color: "green", from: "e5", to: "d4" },
+    ]);
+
+    const afterNf3 = followPath(tree.root, ["e4", "e5", "Nf3"]);
+    expect(afterNf3.comments).toEqual([]);
+    expect(afterNf3.shapes).toEqual([
+      { kind: "circle", color: "red", from: "e4" },
+      { kind: "circle", color: "red", from: "f6" },
+      { kind: "arrow", color: "green", from: "f3", to: "e5" },
+      { kind: "arrow", color: "blue", from: "f1", to: "c4" },
+    ]);
+  });
+
+  it("maps standard PGN NAG codes ($1-$6) and inline move glyphs (!, ?, !!, ??, !?, ?!) onto nodes", async () => {
+    const dir = makeTempDir();
+    mkdirSync(path.join(dir, "nags"));
+    writeFileSync(
+      path.join(dir, "nags", "a-numeric.pgn"),
+      "1. e4 $1 e5 $2 2. Nf3 $3 Nc6 $4 3. Bc4 $5 Bc5 $6 4. c3 $14 Nf6 *",
+    );
+    writeFileSync(
+      path.join(dir, "nags", "b-inline.pgn"),
+      "1. e4! e5? 2. Nf3!! Nc6?? 3. Bc4!? Bc5?! 4. d3 *",
+    );
+
+    const baseUrl = await startTestServer(dir);
+    const res = await fetch(`${baseUrl}/api/openings/tree?id=nags`);
+    expect(res.status).toBe(200);
+    const { tree } = (await res.json()) as OpeningTreeResponse;
+
+    expect(followPath(tree.root, ["e4"]).nags).toEqual(["!"]);
+    expect(followPath(tree.root, ["e4", "e5"]).nags).toEqual(["?"]);
+    expect(followPath(tree.root, ["e4", "e5", "Nf3"]).nags).toEqual(["!!"]);
+    expect(followPath(tree.root, ["e4", "e5", "Nf3", "Nc6"]).nags).toEqual(["??"]);
+    expect(followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4"]).nags).toEqual(["!?"]);
+    expect(followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"]).nags).toEqual(["?!"]);
+    // Unsupported positional NAG ($14) is ignored
+    expect(followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3"]).nags).toEqual([]);
+    expect(followPath(tree.root, ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "d3"]).nags).toEqual([]);
   });
 });

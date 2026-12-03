@@ -1,5 +1,19 @@
 export type PieceColor = "white" | "black";
 export type PromotionPiece = "q" | "r" | "b" | "n";
+export type NagSymbol = "!" | "?" | "!!" | "??" | "!?" | "?!";
+export type BoardShapeColor = "green" | "red" | "yellow" | "blue";
+
+export interface BoardShape {
+  kind: "arrow" | "circle";
+  color: BoardShapeColor;
+  from: string;
+  to?: string;
+}
+
+export interface NodeComment {
+  text: string;
+  sources: string[];
+}
 
 export interface OpeningSummary {
   id: string;
@@ -14,6 +28,9 @@ export interface OpeningTreeNode {
   uci: string | null;
   fen: string;
   ply: number;
+  nags: NagSymbol[];
+  comments: NodeComment[];
+  shapes: BoardShape[];
   children: OpeningTreeNode[];
 }
 

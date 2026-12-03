@@ -563,6 +563,39 @@ body {
   margin: 0;
 }
 
+.move-nag {
+  color: #e6c26b;
+  font-weight: 700;
+  margin-left: 0.08rem;
+}
+
+.comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.comment-card {
+  background: #1a1815;
+  border: 1px solid #312e29;
+  border-radius: 6px;
+  padding: 0.55rem 0.7rem;
+}
+
+.comment-text {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #e6e3dc;
+  white-space: pre-line;
+}
+
+.comment-source {
+  margin: 0.35rem 0 0;
+  font-size: 0.76rem;
+  color: #9e9990;
+}
+
 .muted {
   color: #96928a;
   margin: 0;

@@ -99,6 +99,9 @@ export function MoveTreePanel({ root, currentNodeId, onSelectNode }: MoveTreePan
                       onClick={() => onSelectNode(node.id)}
                     >
                       {label}
+                      {node.nags.length > 0 && (
+                        <span className="move-nag">{node.nags.join("")}</span>
+                      )}
                     </button>
                   );
                 })}

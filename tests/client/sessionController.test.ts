@@ -11,6 +11,9 @@ const BRANCHING_TREE: OpeningTree = {
     uci: null,
     fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     ply: 0,
+    nags: [],
+    comments: [{ text: "Start with 1. e4 or 1. d4.", sources: ["intro.pgn"] }],
+    shapes: [{ kind: "arrow", color: "green", from: "e2", to: "e4" }],
     children: [
       {
         id: "e4",
@@ -18,6 +21,9 @@ const BRANCHING_TREE: OpeningTree = {
         uci: "e2e4",
         fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
         ply: 1,
+        nags: ["!"],
+        comments: [{ text: "Controls d5 and f5.", sources: ["giuoco.pgn"] }],
+        shapes: [{ kind: "circle", color: "green", from: "e4" }],
         children: [
           {
             id: "e4/e5",
@@ -25,6 +31,9 @@ const BRANCHING_TREE: OpeningTree = {
             uci: "e7e5",
             fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
             ply: 2,
+            nags: [],
+            comments: [{ text: "Classical response.", sources: ["giuoco.pgn"] }],
+            shapes: [{ kind: "arrow", color: "red", from: "e5", to: "d4" }],
             children: [
               {
                 id: "e4/e5/Nf3",
@@ -32,6 +41,9 @@ const BRANCHING_TREE: OpeningTree = {
                 uci: "g1f3",
                 fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
                 ply: 3,
+                nags: ["!"],
+                comments: [{ text: "Attacks e5 immediately.", sources: ["giuoco.pgn"] }],
+                shapes: [{ kind: "arrow", color: "green", from: "f3", to: "e5" }],
                 children: [],
               },
               {
@@ -40,6 +52,9 @@ const BRANCHING_TREE: OpeningTree = {
                 uci: "f1c4",
                 fen: "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2",
                 ply: 3,
+                nags: ["!?"],
+                comments: [],
+                shapes: [],
                 children: [],
               },
             ],
@@ -50,6 +65,9 @@ const BRANCHING_TREE: OpeningTree = {
             uci: "c7c5",
             fen: "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
             ply: 2,
+            nags: [],
+            comments: [],
+            shapes: [],
             children: [],
           },
         ],
@@ -60,6 +78,9 @@ const BRANCHING_TREE: OpeningTree = {
         uci: "d2d4",
         fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
         ply: 1,
+        nags: [],
+        comments: [],
+        shapes: [],
         children: [],
       },
     ],
@@ -75,6 +96,9 @@ const PROMOTION_TREE: OpeningTree = {
     uci: null,
     fen: "4k3/P7/8/8/8/8/8/4K3 w - - 0 1",
     ply: 0,
+    nags: [],
+    comments: [],
+    shapes: [],
     children: [
       {
         id: "a8=N+",
@@ -82,6 +106,9 @@ const PROMOTION_TREE: OpeningTree = {
         uci: "a7a8n",
         fen: "N3k3/8/8/8/8/8/8/4K3 b - - 0 1",
         ply: 1,
+        nags: ["!!"],
+        comments: [],
+        shapes: [],
         children: [],
       },
     ],
@@ -385,6 +412,62 @@ describe("Session State Controller seam — Practice Mode", () => {
     expect(practiceAgain.currentNode.id).toBe("root");
     expect(practiceAgain.moveHistory).toEqual([]);
   });
+
+  it("hides annotations before a move is played in Practice Mode and reveals them strictly post-move", () => {
+    const controller = createSessionController(BRANCHING_TREE, {
+      mode: "practice",
+      playerColor: "white",
+      rng: () => 0.0, // opponent plays e5
+    });
+
+    // At root before any move is played: root annotations (which could spoil 1. e4) are hidden
+    expect(controller.getState().visibleComments).toEqual([]);
+    expect(controller.getState().visibleShapes).toEqual([]);
+
+    // An off-book attempt keeps annotations hidden
+    controller.playMove("c2", "c4");
+    expect(controller.getState().visibleComments).toEqual([]);
+    expect(controller.getState().visibleShapes).toEqual([]);
+
+    // Playing 1. e4 reveals 1. e4's comments and shapes post-move
+    controller.playMove("e2", "e4");
+    expect(controller.getState().visibleComments).toEqual([
+      { text: "Controls d5 and f5.", sources: ["giuoco.pgn"] },
+    ]);
+    expect(controller.getState().visibleShapes).toEqual([
+      { kind: "circle", color: "green", from: "e4" },
+    ]);
+
+    // Opponent plays 1... e5: reveals e5's annotations without revealing upcoming 2. Nf3
+    controller.playOpponentMove();
+    expect(controller.getState().visibleComments).toEqual([
+      { text: "Classical response.", sources: ["giuoco.pgn"] },
+    ]);
+    expect(controller.getState().visibleShapes).toEqual([
+      { kind: "arrow", color: "red", from: "e5", to: "d4" },
+    ]);
+
+    // Player plays 2. Nf3: reveals 2. Nf3's annotations post-move
+    controller.playMove("g1", "f3");
+    expect(controller.getState().visibleComments).toEqual([
+      { text: "Attacks e5 immediately.", sources: ["giuoco.pgn"] },
+    ]);
+    expect(controller.getState().visibleShapes).toEqual([
+      { kind: "arrow", color: "green", from: "f3", to: "e5" },
+    ]);
+
+    // Stepping back to e4/e5 hides 2. Nf3's annotations again
+    controller.stepBack();
+    expect(controller.getState().visibleComments).toEqual([
+      { text: "Classical response.", sources: ["giuoco.pgn"] },
+    ]);
+
+    // Stepping back to root hides all annotations again
+    controller.stepBack();
+    expect(controller.getState().currentNode.id).toBe("root");
+    expect(controller.getState().visibleComments).toEqual([]);
+    expect(controller.getState().visibleShapes).toEqual([]);
+  });
 });
 
 describe("Session State Controller seam — Study Mode", () => {
@@ -564,5 +647,41 @@ describe("Session State Controller seam — Study Mode", () => {
     ]);
     expect(studyState.canStepBack).toBe(true);
     expect(studyState.canStepForward).toBe(true);
+  });
+
+  it("displays the current node's comments and board shapes immediately as the user navigates in Study Mode", () => {
+    const controller = createSessionController(BRANCHING_TREE, { mode: "study" });
+
+    // Root annotations are shown immediately in Study Mode
+    const rootState = controller.getState();
+    expect(rootState.visibleComments).toEqual([
+      { text: "Start with 1. e4 or 1. d4.", sources: ["intro.pgn"] },
+    ]);
+    expect(rootState.visibleShapes).toEqual([
+      { kind: "arrow", color: "green", from: "e2", to: "e4" },
+    ]);
+
+    // Stepping forward updates comments and shapes immediately
+    controller.stepForward(); // e4
+    expect(controller.getState().visibleComments).toEqual([
+      { text: "Controls d5 and f5.", sources: ["giuoco.pgn"] },
+    ]);
+    expect(controller.getState().visibleShapes).toEqual([
+      { kind: "circle", color: "green", from: "e4" },
+    ]);
+
+    // Jumping directly to a deeper node immediately shows that node's annotations
+    controller.jumpToNode("e4/e5/Nf3");
+    expect(controller.getState().visibleComments).toEqual([
+      { text: "Attacks e5 immediately.", sources: ["giuoco.pgn"] },
+    ]);
+    expect(controller.getState().visibleShapes).toEqual([
+      { kind: "arrow", color: "green", from: "f3", to: "e5" },
+    ]);
+
+    // Nodes without annotations return empty arrays
+    controller.jumpToNode("e4/e5/Bc4");
+    expect(controller.getState().visibleComments).toEqual([]);
+    expect(controller.getState().visibleShapes).toEqual([]);
   });
 });

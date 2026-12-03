@@ -418,6 +418,7 @@ export function App() {
                   orientation={sessionState.orientation}
                   legalDests={sessionState.legalDests}
                   lastMove={sessionState.lastMove}
+                  boardShapes={sessionState.visibleShapes}
                   hintArrows={sessionState.hintArrows}
                   boardRevision={sessionState.boardRevision + cancelRevision}
                   disabled={Boolean(pendingPromotion)}
@@ -601,6 +602,28 @@ export function App() {
                 )}
               </div>
 
+              {(sessionState.mode === "study" || sessionState.visibleComments.length > 0) && (
+                <div className="detail-block">
+                  <h3>Comments</h3>
+                  {sessionState.visibleComments.length > 0 ? (
+                    <div className="comments-list">
+                      {sessionState.visibleComments.map((comment, index) => (
+                        <div key={`${comment.text}-${index}`} className="comment-card">
+                          <p className="comment-text">{comment.text}</p>
+                          {sessionState.visibleComments.length > 1 && comment.sources.length > 0 && (
+                            <p className="comment-source">
+                              Source: <code>{comment.sources.join(", ")}</code>
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="muted">No comments for this position.</p>
+                  )}
+                </div>
+              )}
+
               {sessionState.mode === "study" && (
                 <>
                   <div className="detail-block">
@@ -646,6 +669,9 @@ export function App() {
                             onClick={() => handleJumpToNode(child.id)}
                           >
                             {child.san}
+                            {child.nags.length > 0 && (
+                              <span className="move-nag">{child.nags.join("")}</span>
+                            )}
                           </button>
                         ))}
                       </div>

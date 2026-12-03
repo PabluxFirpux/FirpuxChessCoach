@@ -4,7 +4,7 @@ import type { Api } from "chessground/api";
 import type { Config } from "chessground/config";
 import type { DrawShape } from "chessground/draw";
 import type { Key } from "chessground/types";
-import type { PieceColor } from "../../shared/types.js";
+import type { BoardShape, PieceColor } from "../../shared/types.js";
 import type { HintArrow } from "../sessionController.js";
 
 interface ChessboardProps {
@@ -13,6 +13,7 @@ interface ChessboardProps {
   orientation?: PieceColor;
   legalDests: Map<string, string[]>;
   lastMove: [string, string] | null;
+  boardShapes?: BoardShape[];
   hintArrows?: HintArrow[];
   boardRevision?: number;
   disabled?: boolean;
@@ -45,15 +46,37 @@ function buildBoardConfig({
   };
 }
 
-function toAutoShapes(hintArrows: HintArrow[] | undefined): DrawShape[] {
-  if (!hintArrows || hintArrows.length === 0) {
-    return [];
+function toAutoShapes(
+  boardShapes: BoardShape[] | undefined,
+  hintArrows: HintArrow[] | undefined,
+): DrawShape[] {
+  const shapes: DrawShape[] = [];
+  if (boardShapes) {
+    for (const shape of boardShapes) {
+      if (shape.kind === "arrow" && shape.to) {
+        shapes.push({
+          orig: shape.from as Key,
+          dest: shape.to as Key,
+          brush: shape.color,
+        });
+      } else {
+        shapes.push({
+          orig: shape.from as Key,
+          brush: shape.color,
+        });
+      }
+    }
   }
-  return hintArrows.map((arrow) => ({
-    orig: arrow.from as Key,
-    dest: arrow.to as Key,
-    brush: "green",
-  }));
+  if (hintArrows) {
+    for (const arrow of hintArrows) {
+      shapes.push({
+        orig: arrow.from as Key,
+        dest: arrow.to as Key,
+        brush: "green",
+      });
+    }
+  }
+  return shapes;
 }
 
 export function Chessboard({
@@ -62,6 +85,7 @@ export function Chessboard({
   orientation = "white",
   legalDests,
   lastMove,
+  boardShapes,
   hintArrows,
   boardRevision = 0,
   disabled = false,
@@ -103,7 +127,7 @@ export function Chessboard({
         enabled: true,
         visible: true,
         eraseOnClick: true,
-        autoShapes: toAutoShapes(hintArrows),
+        autoShapes: toAutoShapes(boardShapes, hintArrows),
       },
       highlight: {
         lastMove: true,
@@ -125,8 +149,8 @@ export function Chessboard({
   }, [fen, turn, orientation, legalDests, lastMove, disabled, boardRevision]);
 
   useEffect(() => {
-    groundRef.current?.setAutoShapes(toAutoShapes(hintArrows));
-  }, [hintArrows]);
+    groundRef.current?.setAutoShapes(toAutoShapes(boardShapes, hintArrows));
+  }, [boardShapes, hintArrows]);
 
   return (
     <div

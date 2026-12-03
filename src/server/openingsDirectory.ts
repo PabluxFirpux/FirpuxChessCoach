@@ -167,6 +167,9 @@ export function loadOpeningTree(openingsDir: string, openingId: string): LoadedO
     uci: null,
     fen: STANDARD_STARTING_FEN,
     ply: 0,
+    nags: [],
+    comments: [],
+    shapes: [],
     children: [],
   };
   const warnings: IngestionWarning[] = [];
@@ -192,7 +195,7 @@ export function loadOpeningTree(openingsDir: string, openingId: string): LoadedO
       });
     }
     for (const parsedTree of trees) {
-      mergeParsedTreeIntoOpeningTree(root, parsedTree);
+      mergeParsedTreeIntoOpeningTree(root, parsedTree, fileName);
     }
   }
 

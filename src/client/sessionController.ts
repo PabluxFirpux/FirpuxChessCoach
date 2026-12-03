@@ -1,5 +1,12 @@
 import { Chess } from "chess.js";
-import type { OpeningTree, OpeningTreeNode, PieceColor, PromotionPiece } from "../shared/types.js";
+import type {
+  BoardShape,
+  NodeComment,
+  OpeningTree,
+  OpeningTreeNode,
+  PieceColor,
+  PromotionPiece,
+} from "../shared/types.js";
 
 export type SessionMode = "practice" | "study";
 
@@ -37,6 +44,8 @@ export interface SessionState {
   candidateContinuations: OpeningTreeNode[];
   offBookFeedback: OffBookFeedback | null;
   hintArrows: HintArrow[];
+  visibleComments: NodeComment[];
+  visibleShapes: BoardShape[];
   boardRevision: number;
 }
 
@@ -230,6 +239,7 @@ export function createSessionController(
         mode === "practice" && !isLineComplete && turn !== playerColor;
       const canMove =
         mode === "study" || (!isLineComplete && !awaitingOpponentMove);
+      const showAnnotations = mode === "study" || node.ply > 0;
 
       return {
         openingId: tree.openingId,
@@ -250,6 +260,8 @@ export function createSessionController(
         candidateContinuations: mode === "study" ? [...node.children] : [],
         offBookFeedback,
         hintArrows: [...hintArrows],
+        visibleComments: showAnnotations ? [...node.comments] : [],
+        visibleShapes: showAnnotations ? [...node.shapes] : [],
         boardRevision,
       };
     },
